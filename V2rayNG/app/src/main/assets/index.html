@@ -326,20 +326,56 @@ function rowText(i, mark) {
   return (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + p;
 }
 
+let page = 0;
+const PAGE = 10;
+const pages = () => Math.max(1, Math.ceil(servers.length / PAGE));
+
+function navItems() {
+  const n = [];
+  if (page > 0) n.push(["< назад", () => goPage(page - 1)]);
+  if (page < pages() - 1) n.push(["дальше >", () => goPage(page + 1)]);
+  return n;
+}
+
+function goPage(p) {
+  page = p;
+  renderServers();
+  render();
+}
+
+function onRowTap(i) {
+  if (state !== "off") { log("[INFO] Сначала отключись"); return; }
+  selected = i;
+  servers.forEach((s, k) => s.selected = k === i);
+  if (window.Android) Android.select(servers[i].id);
+  renderServers(); render();
+  const el = [...$("servers").children].find(e => +e.dataset.idx === i);
+  if (el) pick(el, i);
+}
+
 function renderServers() {
   const box = $("servers");
-  while (box.children.length > servers.length) box.lastChild.remove();
-  while (box.children.length < servers.length) {
-    const i = box.children.length;
-    line(box, "", () => {
-      if (state !== "off") { log("[INFO] Сначала отключись"); return; }
-      selected = i;
-      if (window.Android) Android.select(servers[i].id);
-      renderServers(); render();
-      pick(box.children[i], i);
-    });
+  page = Math.min(page, pages() - 1);
+  const start = page * PAGE;
+  const rows = Math.min(PAGE, servers.length - start);
+  const nav = servers.length ? navItems() : [];
+  const want = rows + nav.length;
+  while (box.children.length > want) box.lastChild.remove();
+  for (let k = 0; k < rows; k++) {
+    const i = start + k;
+    let el = box.children[k];
+    if (!el) el = line(box, "", null);
+    el.dataset.idx = i;
+    el.onclick = () => press(el, () => onRowTap(+el.dataset.idx));
+    anim(el, rowText(i, "*"));
   }
-  [...box.children].forEach((el, i) => anim(el, rowText(i, "*")));
+  nav.forEach(([text, action], j) => {
+    let el = box.children[rows + j];
+    if (!el) el = line(box, "", null);
+    el.dataset.idx = "-1";
+    el.onclick = () => press(el, action);
+    anim(el, text);
+  });
   if (!servers.length) log("[INFO] Серверов нет: обнови подписку");
 }
 
@@ -348,6 +384,7 @@ function reloadServers() {
     ? JSON.parse(Android.getServers())
     : ["NL_Amsterdam", "DE_Frankfurt", "US_New_York"].map((name, i) => ({id: "" + i, name, ping: 0, selected: i === 0}));
   selected = Math.max(0, servers.findIndex(s => s.selected));
+  page = Math.floor(selected / PAGE);
   servers.forEach((s, i) => s.selected = i === selected);
   renderServers(); render();
 }
@@ -588,7 +625,7 @@ setInterval(() => {
       return p === 0 ? "+" : p === 1 ? "=" : "-";
     }).join("");
   });
-  const row = $("servers").children[selected];
+  const row = [...$("servers").children].find(e => +e.dataset.idx === selected);
   if (row && servers[selected]) put(row, rowText(selected, "*+x+"[(tick >> 1) % 4]));
   const top = Math.max(...pings, 1);
   put($("graph"), state === "on" && pings.length
