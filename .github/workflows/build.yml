@@ -7,6 +7,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write 
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,7 +48,25 @@ jobs:
             -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} \
             -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
 
-      - uses: actions/upload-artifact@v4
+      - name: Find APK files
+        run: |
+          echo "Ищем APK файлы..."
+          find . -name "*.apk"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: eyespeak-vpn-arm64
-          path: V2rayNG/app/build/outputs/apk/release/*arm64*.apk
+          name: eyespeak-vpn-apk
+          path: V2rayNG/app/build/outputs/**/*.apk
+          if-no-files-found: error
+
+      # Создаем GitHub Release с новым названием
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          # Тег и имя релиза будут в формате eyespeak-app-1.НОМЕР_СБОРКИ
+          tag_name: eyespeak-app-1.${{ github.run_number }}
+          name: "eyespeak-app-1.${{ github.run_number }}"
+          draft: false
+          prerelease: false
+          files: V2rayNG/app/build/outputs/**/*.apk
