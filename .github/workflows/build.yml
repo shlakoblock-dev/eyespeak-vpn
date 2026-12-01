@@ -60,3 +60,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          name: eyespeak-vpn-arm64
+          path: V2rayNG/app/build/outputs/apk/release/*arm64*.apk
