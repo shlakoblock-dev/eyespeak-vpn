@@ -1,5 +1,52 @@
+name: Build APK
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup NDK
+        run: |
+          echo "y" | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager \
+            "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+
       - name: Download libv2ray.aar
         run: |
           mkdir -p V2rayNG/app/libs
           curl -L --fail -o V2rayNG/app/libs/libv2ray.aar \
             https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.26/libv2ray.aar
+            https://github.com/2dust/AndroidLibXrayLite/releases/download/v25.4.17/libv2ray.aar
+
+      - name: Decode keystore
+        run: |
+          echo "${{ secrets.APP_KEYSTORE_BASE64 }}" | base64 -d \
+            > ${{ github.workspace }}/V2rayNG/app/eyespeak.jks
+
+      - name: Build release APK
+        working-directory: V2rayNG
+        run: |
+          chmod 755 gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file=${{ github.workspace }}/V2rayNG/app/eyespeak.jks \
+            -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} \
+            -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} \
+            -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eyespeak-vpn-arm64
+          path: V2rayNG/app/build/outputs/apk/release/*arm64*.apk
