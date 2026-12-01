@@ -8,30 +8,53 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: recursive   # ← это было пропущено раньше
 
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.2'
+
+      - name: Install gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Build libv2ray.aar (Xray core)
+        run: |
+          mkdir build && cd build
+          git clone --depth=1 -b main https://github.com/2dust/AndroidLibXrayLite.git
+          cd AndroidLibXrayLite
+          go mod tidy -v
+          gomobile init
+          gomobile bind -v -androidapi 21 -ldflags='-s -w' ./
+          cp *.aar ${{ github.workspace }}/V2rayNG/app/libs/
+
       - name: Decode keystore
         run: |
-          echo "${{ secrets.APP_KEYSTORE_BASE64 }}" | base64 -d > V2rayNG/app/eyespeak.jks
+          echo "${{ secrets.APP_KEYSTORE_BASE64 }}" | base64 -d \
+            > ${{ github.workspace }}/V2rayNG/app/eyespeak.jks
 
       - name: Build release APK
         working-directory: V2rayNG
         run: |
+          chmod 755 gradlew
           ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file=$PWD/app/eyespeak.jks \
+            -Pandroid.injected.signing.store.file=${{ github.workspace }}/V2rayNG/app/eyespeak.jks \
             -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} \
             -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} \
             -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
 
-      - name: Upload arm64 APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: eyespeak-vpn-arm64
           path: V2rayNG/app/build/outputs/apk/release/*arm64*.apk
