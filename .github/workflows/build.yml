@@ -1,4 +1,4 @@
-name: Build APK
+9name: Build APK
 on:
   push:
     branches: [master]
@@ -38,9 +38,11 @@ jobs:
           mkdir build && cd build
           git clone --depth=1 -b main https://github.com/2dust/AndroidLibXrayLite.git
           cd AndroidLibXrayLite
-          go mod tidy -v
-          gomobile init
-          gomobile bind -v -androidapi 21 -ldflags='-s -w' ./
+          sed -i -E 's/^go [0-9.]+/go 1.22/' go.mod
+          sed -i '/^toolchain /d' go.mod
+          GOTOOLCHAIN=local go mod tidy -v
+          GOTOOLCHAIN=local gomobile init
+          GOTOOLCHAIN=local gomobile bind -v -androidapi 21 -ldflags='-s -w' ./
           cp *.aar ${{ github.workspace }}/V2rayNG/app/libs/
 
       - name: Decode keystore
