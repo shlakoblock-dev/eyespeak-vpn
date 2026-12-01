@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>eyespeak vpn</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent;
+      -webkit-font-smoothing: none; font-family: monospace; font-weight: 700; }
+  body { margin: 0; padding: 12px; background: #000; color: #fff; font-size: 16px; line-height: 1.5; }
+  .line { white-space: pre-wrap; word-break: break-all; min-height: 1.5em; }
+  .dim { color: #666; }
+  #art { margin: 6px 0; font-size: min(3.4vw, 13px); line-height: 1.15; text-align: center; }
+  .rule { white-space: pre; overflow: hidden; color: #666; }
+
+  /* ── SEARCH OVERLAY ── */
+  #searchOverlay {
+    display: none;
+    position: fixed; inset: 0; background: rgba(0,0,0,0.92);
+    z-index: 100; padding: 16px; overflow-y: auto;
+    flex-direction: column;
+  }
+  #searchOverlay.active { display: flex; }
+  #searchTitle { color: #fff; font-size: 15px; margin-bottom: 8px; }
+  #searchBar {
+    width: 100%; height: 10px; background: #222; margin-bottom: 10px;
+    position: relative; overflow: hidden;
+  }
+  #searchBarFill { height: 100%; background: #fff; width: 0%; transition: width 0.3s; }
+  #searchScan {    /* сканирующая линия */
+    position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+    background: linear-gradient(90deg,transparent,#fff 50%,transparent);
+    animation: scan 1.4s linear infinite;
+  }
+  @keyframes scan { to { left: 100%; } }
+  #searchPhase { color: #888; font-size: 13px; margin-bottom: 6px; }
+  #searchLog {
+    flex: 1; overflow-y: auto; font-size: 13px; line-height: 1.6;
+    color: #aaa; white-space: pre-wrap; word-break: break-all;
+  }
+  #searchFound { color: #fff; font-size: 14px; margin-top: 8px; }
+
+  /* eye pulse while searching */
+  #art.searching { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.6; } }
+</style>
+</head>
+<body>
+
+<!-- SEARCH OVERLAY (поверх всего, блокирует нажатия) -->
+<div id="searchOverlay">
+  <div id="searchTitle">root@eyespeak:~# ./search_servers</div>
+  <div id="searchBar"><div id="searchBarFill"></div><div id="searchScan"></div></div>
+  <div id="searchPhase">инициализация...</div>
+  <div id="searchLog"></div>
+  <div id="searchFound"></div>
+</div>
+
+<div id="boot"></div>
+<div class="rule"></div>
+<pre id="art"></pre>
+<div class="rule"></div>
+<div id="log"></div>
+<div class="line" id="status"></div>
+<div class="line" id="ping"></div>
+<div class="line dim" id="graph"></div>
+<div class="line"></div>
+<div class="line" id="connect"></div>
+<div class="line" id="menuBtn"></div>
+<div id="menu"></div>
+<div class="line"></div>
+<div class="rule"></div>
+<div id="servers"></div>
+<div class="rule"></div>
+<div class="line dim" id="foot"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const GLYPHS = "ABCDEF0123456789!@#$%^&*+-=<>?/\\|_";
+const SPIN = "|/-\\";
+const PROMPT = "root@eyespeak:~# ";
+
+let servers = [];
+let selected = 0, tested = false, job = null;
+const pings = [];
+let state = "off";
+let ping = null, fails = 0, waiting = false, menuOpen = false, menuRun = 0, tick = 0, since = 0;
+
+// ───────── текстовая анимация ─────────────────────────────────────────────
+const jobs = new WeakMap(), busy = new WeakSet();
+function anim(el, text, frames = 14) {
+  clearInterval(jobs.get(el));
+  busy.add(el);
+  const from = el.textContent;
+  el.dataset.text = text;
+  let f = 0;
+  const id = setInterval(() => {
+    f += 0.5;
+    const p = Math.min(1, f / frames);
+    const len = Math.round(from.length + (text.length - from.length) * p);
+    let out = "";
+    for (let i = 0; i < len; i++) {
+      if (i < p * len) out += text[i] || "";
+      else if (text[i] === " ") out += " ";
+      else out += GLYPHS[Math.random() * GLYPHS.length | 0];
+    }
+    el.textContent = f >= frames ? text : out;
+    if (f >= frames) { clearInterval(id); busy.delete(el); }
+  }, 15);
+  jobs.set(el, id);
+}
+
+function press(el, action) {
+  if (el.dataset.lock) return;
+  el.dataset.lock = "1";
+  clearInterval(jobs.get(el));
+  busy.add(el);
+  const text = el.dataset.text || el.textContent, N = 24;
+  let f = 0;
+  const id = setInterval(() => {
+    const p = ++f / N;
+    let out;
+    if (p <= 0.6) {
+      const head = p / 0.6 * (text.length + 4);
+      out = "> " + [...text].map((c, i) => {
+        const d = head - i;
+        return d < 0 || d >= 4 ? c : "█▓▒░"[d | 0];
+      }).join("");
+    } else {
+      const q = (p - 0.6) / 0.4, n = Math.round((1 - q) * 3);
+      out = ">".repeat(n + 1) + " " + text + " " + "<".repeat(n);
+    }
+    el.textContent = out;
+    if (f === N) {
+      clearInterval(id); delete el.dataset.lock; busy.delete(el);
+      el.textContent = text;
+      action();
+      if (el.isConnected && !busy.has(el)) { const t = el.dataset.text; el.dataset.text = ""; anim(el, t); }
+    }
+  }, 12);
+  jobs.set(el, id);
+}
+
+function shimmer(el, text) {
+  if (busy.has(el)) return;
+  clearInterval(jobs.get(el));
+  busy.add(el);
+  let i = 0;
+  const id = setInterval(() => {
+    const c = [...text];
+    if (i < c.length) c[i] = "▌";
+    if (i > 0 && i <= c.length && c[i - 1] !== " ") c[i - 1] = GLYPHS[Math.random() * GLYPHS.length | 0];
+    el.textContent = c.join("");
+    if (++i > c.length + 1) { clearInterval(id); busy.delete(el); el.textContent = text; }
+  }, 22);
+  jobs.set(el, id);
+}
+let shine = 0;
+setInterval(() => {
+  const buttons = [$("connect"), $("menuBtn"), ...$("menu").children];
+  const el = buttons[shine++ % buttons.length];
+  if (el && el.dataset.text) shimmer(el, el.dataset.text);
+}, 1400);
+
+function pick(el, i) {
+  let f = 0;
+  busy.add(el);
+  clearInterval(jobs.get(el));
+  const id = setInterval(() => {
+    el.textContent = rowText(i, ".:oO0@#*"[f]) + " " + "<".repeat(Math.max(0, 3 - (f >> 1)));
+    if (++f === 8) { clearInterval(id); busy.delete(el); el.dataset.text = ""; anim(el, rowText(i, "*")); }
+  }, 35);
+  jobs.set(el, id);
+}
+
+function line(parent, text, onTap, cls) {
+  const el = document.createElement("div");
+  el.className = "line" + (cls ? " " + cls : "");
+  if (onTap) el.onclick = () => press(el, () => onTap(el));
+  parent.appendChild(el);
+  anim(el, text);
+  return el;
+}
+
+function log(text) {
+  line($("log"), text, null, "dim");
+  while ($("log").children.length > 4) $("log").firstChild.remove();
+}
+
+// ───────── ASCII-сцена ───────────────────────────────────────────────────
+const W = 31, H = 15, CX = 15, CY = 7;
+const rand = n => Math.random() * n | 0;
+const flick = (chars, x, y, salt = 0) => chars[noise(x + (frame | 0) * 0.37 + salt, y) * chars.length | 0];
+const ease = k => 1 - Math.pow(1 - k, STEP);
+const noise = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return v - Math.floor(v); };
+const FPS_MS = 33, STEP = FPS_MS / 90;
+const T = 18;
+let frame = 0;
+let grow = 0, morph = 0;
+let gaze = 0, gazeTo = 0, gazeAt = 20, blinkAt = 35, blink = 0, open = 0;
+
+function blank() { return Array.from({length: H}, () => Array(W).fill(" ")); }
+
+function drawIdle(g) {
+  const turn = frame / 20, breathe = 1 + Math.sin(frame / 7) * 0.12;
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const age = ((turn - i / 12) % 0.5 + 0.5) % 0.5;
+    const x = Math.round(CX + Math.cos(a) * 3.4 * breathe);
+    const y = Math.round(CY + Math.sin(a) * 1.6 * breathe);
+    g[y][x] = "@o:."[Math.min(3, age * 11 | 0)];
+  }
+  g[CY][CX] = "·+*#*+"[(frame / 4 | 0) % 6];
+}
+
+function drawSphere(g, k = 1) {
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x - CX) / (14 * k), v = (y - CY) / (7.3 * k), r = u * u + v * v;
+    if (r > 1) continue;
+    const lat = Math.asin(v);
+    const lon = Math.asin(Math.max(-1, Math.min(1, u / Math.max(Math.cos(lat), 0.001))));
+    const m = Math.floor((lon + Math.PI / 2) / Math.PI * 9 + frame * 0.04);
+    const t = lat / Math.PI + 0.5;
+    const age = ((frame * 0.035 + noise(m, 3) - t) % 0.7 + 0.7) % 0.7;
+    if (age < 0.07) g[y][x] = flick("@#W&", x, y);
+    else if (age < 0.34) g[y][x] = flick(GLYPHS, x, y);
+    else if (age < 0.46) g[y][x] = ":";
+    else if (r > 0.82) g[y][x] = ".";
+  }
+  g[Math.round(CY * (1 - k))][CX] = "*";
+  g[Math.round(CY + (H - 1 - CY) * k)][CX] = "vV"[(frame >> 2) % 2];
+}
+
+function drawEye(g) {
+  if (frame >= gazeAt) { gazeTo = [-0.3, -0.15, 0, 0, 0.18, 0.32][rand(6)]; gazeAt = frame + 18 + rand(35); }
+  if (frame >= blinkAt) { blink = 5; blinkAt = frame + 30 + rand(55); }
+  gaze += (gazeTo - gaze) * ease(0.35);
+  open += ((blink > 0 ? 0 : 1) - open) * ease(0.5);
+  if (blink > 0) blink -= STEP;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const nx = (x - CX) / 13.5, ny = (y - CY) / 5;
+    if (Math.abs(nx) > 1) continue;
+    const arc = 1 - nx * nx;
+    const top = -arc * (1.02 + 0.22 * nx) * open + nx * 0.12;
+    const bot = arc * (0.82 - 0.12 * nx) * open + nx * 0.12;
+    const wob = (noise(x, y) - 0.5) * 0.14;
+    const n = noise(x + 9, y);
+    const up = ny - (top + wob), down = (bot + wob) - ny;
+    if (up < -0.2 || down < -0.2) continue;
+    let c = " ";
+    if (open < 0.2) c = n < 0.5 ? "-" : "=";
+    else if (up < 0.18) c = ";:cl"[n * 4 | 0];
+    else if (down < 0.14) c = ".,':"[n * 4 | 0];
+    else {
+      const r = Math.hypot((x - CX - gaze * 13.5) / 7, (y - CY) / 3.4);
+      if (r < 0.34) c = " ";
+      else if (r < 0.75) c = "WMNXK0"[(n * 3 + (frame >> 3)) % 6 | 0];
+      else if (r < 1.05) c = "kxdo"[n * 4 | 0];
+      else c = n < 0.8 ? " " : ".";
+    }
+    g[y][x] = c;
+  }
+}
+
+function squash(a, b, p) {
+  const g = blank();
+  if (p < 0.55) {
+    const k = Math.max(1 - p / 0.55, 0.06);
+    for (let y = 0; y < H; y++) {
+      const src = Math.round(CY + (y - CY) / k);
+      if (src >= 0 && src < H) g[y] = a[src].map(c => c !== " " && noise(frame | 0, y * 31 + c.charCodeAt(0)) < p ? "=" : c);
+    }
+    return g;
+  }
+  const q = (p - 0.55) / 0.45;
+  for (let x = 0; x < W; x++)
+    if (Math.abs(x - CX) < 14) g[CY][x] = noise(x, 5) < q ? " " : flick("=#-", x, CY);
+  return g.map((row, y) => row.map((c, x) => Math.abs(y - CY) <= q * CY && b[y][x] !== " " ? b[y][x] : c));
+}
+
+const toward = (v, goal) => v < goal ? Math.min(goal, v + STEP / T) : Math.max(goal, v - STEP / T);
+
+function drawArt() {
+  frame += STEP;
+  const scene = state === "off" ? "off" : (state === "wait" || Date.now() - since < 2200) ? "wait" : "on";
+  if (scene === "on") {
+    if (grow < 1) grow = toward(grow, 1);
+    else { if (morph === 0) { blink = 0; blinkAt = frame + T + 25; } morph = toward(morph, 1); }
+  } else if (morph > 0) morph = toward(morph, 0);
+  else grow = toward(grow, scene === "wait" ? 1 : 0);
+
+  const size = 0.22 + 0.78 * grow * grow * (3 - 2 * grow);
+  let g = blank();
+  if (morph > 0) {
+    if (morph < 0.55) open = 0;
+    const ball = blank(), eye = blank();
+    drawSphere(ball); drawEye(eye);
+    g = morph < 1 ? squash(ball, eye, morph) : eye;
+  } else if (grow > 0) drawSphere(g, size);
+  else drawIdle(g);
+  $("art").textContent = g.map(row => row.join("")).join("\n");
+}
+setInterval(drawArt, FPS_MS);
+
+// ───────── рендер UI ─────────────────────────────────────────────────────
+function connectText() { return PROMPT + (state === "off" ? "./connect" : "./disconnect"); }
+
+function render() {
+  const name = servers[selected] ? servers[selected].name : "--";
+  anim($("status"), state === "on" ? "> Подключено: " + name
+                  : state === "wait" ? "> Подключение..." : "> Отключено");
+  anim($("connect"), connectText());
+  renderPing();
+}
+
+function renderPing() {
+  let t = "> ping: --";
+  if (state === "wait") t = "> ping: [" + SPIN[tick % 4] + "]";
+  if (state === "on") t = "> ping: " + (ping === null ? "timeout" : ping + " ms");
+  if ($("ping").dataset.text !== t) anim($("ping"), t, state === "wait" ? 2 : 8);
+}
+
+function rowText(i, mark) {
+  const s = servers[i];
+  const p = s.ping > 0 ? " " + s.ping + "ms" : s.ping < 0 ? " dead" : "";
+  return (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + p;
+}
+
+function renderServers() {
+  const box = $("servers");
+  while (box.children.length > servers.length) box.lastChild.remove();
+  while (box.children.length < servers.length) {
+    const i = box.children.length;
+    line(box, "", () => {
+      if (state !== "off") { log("[INFO] Сначала отключись"); return; }
+      selected = i;
+      if (window.Android) Android.select(servers[i].id);
+      renderServers(); render();
+      pick(box.children[i], i);
+    });
+  }
+  [...box.children].forEach((el, i) => anim(el, rowText(i, "*")));
+  if (!servers.length) log("[INFO] Серверов нет: обнови подписку");
+}
+
+function reloadServers() {
+  servers = window.Android
+    ? JSON.parse(Android.getServers())
+    : ["NL_Amsterdam", "DE_Frankfurt", "US_New_York"].map((name, i) => ({id: "" + i, name, ping: 0, selected: i === 0}));
+  selected = Math.max(0, servers.findIndex(s => s.selected));
+  servers.forEach((s, i) => s.selected = i === selected);
+  renderServers(); render();
+}
+
+// ───────── SEARCH OVERLAY ────────────────────────────────────────────────
+let searchRunning = false;
+let searchFoundCount = 0;
+let searchTotal = 0;
+
+function showSearchOverlay() {
+  searchRunning = true;
+  searchFoundCount = 0;
+  searchTotal = 0;
+  $("searchLog").textContent = "";
+  $("searchFound").textContent = "";
+  $("searchPhase").textContent = "инициализация...";
+  $("searchBarFill").style.width = "0%";
+  $("searchOverlay").classList.add("active");
+  $("art").classList.add("searching");
+}
+
+function hideSearchOverlay() {
+  searchRunning = false;
+  $("searchOverlay").classList.remove("active");
+  $("art").classList.remove("searching");
+}
+
+// коллбэки от Kotlin
+function onSearchLog(line) {
+  const el = $("searchLog");
+  el.textContent += line + "\n";
+  el.scrollTop = el.scrollHeight;
+}
+
+function onSearchProgress(phase, found, total) {
+  searchFoundCount = found;
+  if (total > 0) searchTotal = total;
+
+  const phaseNames = {
+    "fetch": "скачиваю источники...",
+    "parse": "извлекаю конфиги...",
+    "tcp":   "проверяю порты...",
+    "ping":  "замеряю пинг..."
+  };
+  $("searchPhase").textContent = phaseNames[phase] || phase;
+
+  if (phase === "ping" && searchTotal > 0) {
+    // прогресс только на этапе пинга (самый долгий)
+    const pct = Math.min(95, 20 + found / searchTotal * 75);
+    $("searchBarFill").style.width = pct + "%";
+  } else if (phase === "fetch") {
+    $("searchBarFill").style.width = "5%";
+  } else if (phase === "parse") {
+    $("searchBarFill").style.width = "10%";
+  } else if (phase === "tcp") {
+    $("searchBarFill").style.width = "20%";
+  }
+
+  $("searchFound").textContent = found > 0
+    ? "найдено серверов: " + found + (searchTotal > 0 ? " / из ~" + searchTotal + " проверено" : "")
+    : "";
+}
+
+function onSearchServerFound(id, name, pingMs) {
+  const el = $("searchLog");
+  el.textContent += "[ OK ] " + name + " " + pingMs + "ms\n";
+  el.scrollTop = el.scrollHeight;
+  searchFoundCount++;
+  $("searchFound").textContent = "найдено серверов: " + searchFoundCount;
+}
+
+function onSearchDone(ok) {
+  $("searchBarFill").style.width = "100%";
+  $("searchPhase").textContent = ok ? "готово!" : "живых не нашлось";
+  onSearchLog(ok ? "[ OK ] Поиск завершён" : "[WARN] Нет рабочих серверов");
+
+  job = null;
+  reloadServers();
+
+  setTimeout(() => {
+    hideSearchOverlay();
+    if (menuOpen) buildMenu();
+  }, 1800);
+}
+
+// ───────── подключение ────────────────────────────────────────────────────
+function toggleConnect() {
+  if (state === "off") {
+    state = "wait"; fails = 0; since = Date.now(); pings.length = 0;
+    log("[....] Запуск туннеля");
+    if (window.Android) Android.connect();
+  } else {
+    state = "off"; ping = null;
+    log("[ OK ] Отключаюсь");
+    if (window.Android) Android.disconnect();
+  }
+  render();
+}
+
+function onVpnState(running) {
+  if (running && state === "off" && Date.now() - since > 5000) { state = "wait"; since = Date.now(); render(); }
+  if (!running && state !== "off" && Date.now() - since > 3000) {
+    state = "off"; ping = null; log("[INFO] Туннель остановлен"); render();
+  }
+}
+
+function onVpnDenied() { state = "off"; log("[FAIL] Нет разрешения на VPN"); render(); }
+
+function onPing(ms) {
+  waiting = false;
+  if (ms >= 0) {
+    const first = state !== "on";
+    if (state === "off" && Date.now() - since < 5000) return;
+    ping = ms; fails = 0; state = "on";
+    pings.push(ms); if (pings.length > 24) pings.shift();
+    if (first) { log("[ OK ] Туннель работает"); render(); } else renderPing();
+  } else if (state === "on") {
+    ping = null;
+    if (++fails >= 3) { state = "wait"; since = Date.now(); log("[WARN] Нет ответа"); render(); }
+    else renderPing();
+  } else if (state === "wait" && Date.now() - since > 15000) {
+    log("[FAIL] Туннель не отвечает");
+    toggleConnect();
+  }
+}
+
+function askPing() {
+  if (waiting || !window.Android) return;
+  waiting = true;
+  Android.ping();
+}
+
+// ───────── действия ──────────────────────────────────────────────────────
+function startJob(name, text) {
+  if (job) { log("[INFO] Уже занят: " + job); return false; }
+  job = name; log(text); return true;
+}
+
+function searchServers() {
+  if (searchRunning) { log("[INFO] Поиск уже идёт"); return; }
+  if (!startJob("search", "[SRCH] Ищу серверá...")) return;
+  showSearchOverlay();
+  if (window.Android) Android.searchServers();
+  else {
+    // демо без Android
+    setTimeout(() => { onSearchLog("[....] Качаю источники..."); onSearchProgress("fetch", 0, 0); }, 300);
+    setTimeout(() => { onSearchProgress("tcp", 0, 50); onSearchLog("[....] Порт открыт: 42/50"); }, 1200);
+    setTimeout(() => { onSearchProgress("ping", 3, 42); onSearchServerFound("1","🇩🇪 DE • eyespeak vpn", 65); }, 2000);
+    setTimeout(() => { onSearchProgress("ping", 7, 42); onSearchServerFound("2","🇳🇱 NL • eyespeak vpn", 88); }, 2800);
+    setTimeout(() => { onSearchDone(true); }, 3800);
+  }
+}
+
+function pingAll() {
+  if (!startJob("ping", "[PING] Проверяю все конфиги")) return;
+  if (window.Android) Android.pingAll();
+}
+function onTestProgress(left) { if (job === "ping") put($("foot"), "ping: " + left); }
+function onTestDone(ok) {
+  if (job !== "ping") return;
+  job = null; tested = true;
+  log(ok ? "[ OK ] Пинг замерен" : "[FAIL] Проверка прервана");
+  reloadServers();
+  if (menuOpen) buildMenu();
+}
+
+// коллбэк от updateSubscription через подписку (оставляем для совместимости)
+function onSubUpdated(ok, failed, count) {
+  job = null;
+  log(ok ? "[ OK ] Обновлено: " + count : "[FAIL] Ошибок: " + failed);
+  reloadServers();
+}
+
+function removeDead() {
+  if (!startJob("clean", "[....] Удаляю нерабочие")) return;
+  if (window.Android) Android.removeDead();
+}
+function onRemoved(count) {
+  job = null; tested = false;
+  log("[ OK ] Удалено: " + count);
+  reloadServers();
+  if (menuOpen) buildMenu();
+}
+
+// ───────── меню (без admin) ───────────────────────────────────────────────
+function menuItems() {
+  const items = [
+    ["> ./update_sub", searchServers],     // теперь вызывает нативный поиск
+    ["> ./ping_all", pingAll]
+  ];
+  if (tested) items.push(["> ./remove_dead", removeDead]);
+  items.push(
+    ["> ./open_app",   () => { if (window.Android) Android.openApp(); }],
+    ["> ./clear_log",  () => { $("log").textContent = ""; }]
+  );
+  return items;
+}
+
+function buildMenu() {
+  const run = ++menuRun, box = $("menu"), items = menuItems();
+  while (box.children.length > items.length) box.lastChild.remove();
+  items.forEach(([text, action], i) => setTimeout(() => {
+    if (run !== menuRun) return;
+    const el = box.children[i];
+    if (!el) { line(box, text, action); return; }
+    el.onclick = () => press(el, action);
+    anim(el, text);
+  }, i * 120));
+}
+
+function toggleMenu() {
+  menuOpen = !menuOpen;
+  const box = $("menu");
+  anim($("menuBtn"), PROMPT + (menuOpen ? "./menu --close" : "./menu"));
+  if (menuOpen) buildMenu();
+  else {
+    const run = ++menuRun;
+    [...box.children].forEach(el => anim(el, "", 8));
+    setTimeout(() => { if (run === menuRun) box.textContent = ""; }, 300);
+  }
+}
+
+// ───────── старт ─────────────────────────────────────────────────────────
+$("connect").onclick = () => press($("connect"), () => { since = Date.now(); toggleConnect(); });
+$("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
+["eyespeak os v1.0.0 (tty1)", PROMPT + "./init"].forEach(t => line($("boot"), t));
+anim($("menuBtn"), PROMPT + "./menu");
+reloadServers();
+
+// ───────── тик: курсор, разделители, граф, глюки ─────────────────────────
+function put(el, text) { if (!busy.has(el) && el.textContent !== text) el.textContent = text; }
+setInterval(() => {
+  tick++;
+  put($("connect"), connectText() + (tick % 6 < 3 ? "_" : " "));
+  document.querySelectorAll(".rule").forEach((el, n) => {
+    el.textContent = Array.from({length: 40}, (_, i) => {
+      const p = (i + (n % 2 ? tick : 1000000 - tick)) % 13;
+      return p === 0 ? "+" : p === 1 ? "=" : "-";
+    }).join("");
+  });
+  const row = $("servers").children[selected];
+  if (row && servers[selected]) put(row, rowText(selected, "*+x+"[(tick >> 1) % 4]));
+  const top = Math.max(...pings, 1);
+  put($("graph"), state === "on" && pings.length
+    ? "  [" + pings.map(v => "▁▂▃▄▅▆▇█"[Math.min(7, v / top * 7 | 0)]).join("") + "]"
+    : "  [" + " ".repeat(tick % 12) + "·" + " ".repeat(11 - tick % 12) + "]");
+  if (job !== "ping") put($("foot"), "eyespeak@tty1 " + SPIN[tick % 4] +
+    (state === "on" ? " secure" : " idle"));
+  if (tick % 28 === 0) {
+    const all = [...document.querySelectorAll("#boot .line, #servers .line, #menu .line, #status")];
+    const el = all[Math.random() * all.length | 0];
+    if (el && !busy.has(el)) { const t = el.dataset.text; el.dataset.text = ""; anim(el, t, 10); }
+  }
+  if (state === "wait") renderPing();
+}, 150);
+
+setInterval(() => { if (state !== "off") askPing(); }, 2000);
+askPing();
+</script>
+</body>
+</html>
