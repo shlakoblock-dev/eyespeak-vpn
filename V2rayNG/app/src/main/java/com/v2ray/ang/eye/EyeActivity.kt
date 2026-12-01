@@ -1,0 +1,168 @@
+package com.v2ray.ang.eye
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.VpnService
+import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.dto.UrlContentRequest
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.util.HttpUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Экран eyespeak: WebView с index.html из assets. Стоковый MainActivity не трогаем. */
+class EyeActivity : ComponentActivity() {
+
+    private lateinit var web: WebView
+    @Volatile private var searching = false
+
+    private val vpnLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        if (r.resultCode == RESULT_OK) startTunnel() else js("onVpnDenied()")
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = WebViewClient()
+            addJavascriptInterface(Bridge(), "Android")
+            loadUrl("file:///android_asset/index.html")
+        }
+        setContentView(web)
+    }
+
+    private fun js(code: String) = runOnUiThread { web.evaluateJavascript(code, null) }
+
+    private fun q(s: String) = JSONObject.quote(s)
+
+    private fun startTunnel() {
+        val guid = MmkvManager.getSelectServer()
+        LauncherManager.startService(this, guid)
+    }
+
+    inner class Bridge {
+
+        @JavascriptInterface
+        fun connect() {
+            val intent = VpnService.prepare(this@EyeActivity)
+            if (intent == null) startTunnel()
+            else runOnUiThread { vpnLauncher.launch(intent) }
+        }
+
+        @JavascriptInterface
+        fun disconnect() {
+            LauncherManager.stopService(this@EyeActivity)
+        }
+
+        /** Пинг через локальный HTTP-прокси Xray (туннель должен быть поднят). */
+        @JavascriptInterface
+        fun ping() {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val port = SettingsManager.getHttpPort()
+                val t0 = System.currentTimeMillis()
+                val ok = try {
+                    HttpUtil.getUrlContent(UrlContentRequest(TEST, 3000, port)) != null
+                } catch (e: Exception) { false }
+                js("onPing(${if (ok) System.currentTimeMillis() - t0 else -1})")
+            }
+        }
+
+        @JavascriptInterface
+        fun getServers(): String {
+            val selected = MmkvManager.getSelectServer()
+            val arr = JSONArray()
+            MmkvManager.decodeServerList(EyeSearch.SUB_ID).forEach { guid ->
+                val cfg = MmkvManager.decodeServerConfig(guid) ?: return@forEach
+                val ping = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                arr.put(JSONObject().apply {
+                    put("id", guid)
+                    put("name", cfg.remarks)
+                    put("ping", ping)
+                    put("selected", guid == selected)
+                })
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun select(guid: String) {
+            MmkvManager.setSelectServer(guid)
+        }
+
+        /** Поиск: логи и прогресс уходят в JS, сервер появляется в списке сразу. */
+        @JavascriptInterface
+        fun searchServers() {
+            if (searching) return
+            searching = true
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    EyeSearch.run(this@EyeActivity, object : EyeSearch.Callback {
+                        override fun onLog(line: String) = js("onSearchLog(${q(line)})")
+                        override fun onProgress(phase: String, found: Int, total: Int) =
+                            js("onSearchProgress(${q(phase)}, $found, $total)")
+                        override fun onFound(guid: String, name: String, pingMs: Long) {
+                            js("onSearchServerFound(${q(guid)}, ${q(name)}, $pingMs)")
+                            js("reloadServers()")
+                        }
+                    })
+                } catch (e: Exception) {
+                    js("onSearchLog(${q("[FAIL] " + (e.message ?: "ошибка"))})")
+                } finally {
+                    searching = false
+                    js("reloadServers()")
+                    js("onSearchDone(true)")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun pingAll() {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val list = MmkvManager.decodeServerList(EyeSearch.SUB_ID)
+                list.forEach { guid ->
+                    val ms = EyeSearch.measure(this@EyeActivity, guid)
+                    MmkvManager.encodeServerTestDelayMillis(guid, ms)
+                    js("reloadServers()")
+                }
+                js("onTestDone(true)")
+            }
+        }
+
+        @JavascriptInterface
+        fun removeDead() {
+            lifecycleScope.launch(Dispatchers.IO) {
+                var n = 0
+                MmkvManager.decodeServerList(EyeSearch.SUB_ID).forEach { guid ->
+                    val ping = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                    if (ping <= 0L) { MmkvManager.removeServer(guid); n++ }
+                }
+                js("onRemoved($n)")
+            }
+        }
+
+        @JavascriptInterface
+        fun openApp() {
+            startActivity(Intent(this@EyeActivity,
+                com.v2ray.ang.ui.mobile.main.MainActivity::class.java))
+        }
+    }
+
+    companion object {
+        private const val TEST = "https://www.gstatic.com/generate_204"
+    }
+}
