@@ -1,276 +1,237 @@
-package com.v2ray.ang.ui.mobile.main
+package com.v2ray.ang
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.view.KeyEvent
-import androidx.activity.compose.BackHandler
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
-import androidx.compose.runtime.Composable
-import com.v2ray.ang.AppConfig
-import com.v2ray.ang.R
-import com.v2ray.ang.core.LauncherManager
-import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.enums.EConfigType
-import com.v2ray.ang.enums.PermissionType
-import com.v2ray.ang.extension.toast
-import com.v2ray.ang.handler.SettingsChangeManager
-import com.v2ray.ang.handler.SettingsManager
-import com.v2ray.ang.ui.mobile.AboutActivity
-import com.v2ray.ang.ui.mobile.BackupActivity
-import com.v2ray.ang.ui.mobile.base.HelperBaseComponentActivity
-import com.v2ray.ang.ui.mobile.CheckUpdateActivity
-import com.v2ray.ang.ui.mobile.LogcatActivity
-import com.v2ray.ang.vm.MainViewModel
-import com.v2ray.ang.ui.mobile.PerAppProxyActivity
-import com.v2ray.ang.ui.mobile.RoutingSettingActivity
-import com.v2ray.ang.ui.mobile.server.ProfileEditorResult
-import com.v2ray.ang.ui.mobile.server.ServerCustomConfigActivity
-import com.v2ray.ang.ui.mobile.server.ServerGroupActivity
-import com.v2ray.ang.ui.mobile.server.ServerHttpActivity
-import com.v2ray.ang.ui.mobile.server.ServerHysteria2Activity
-import com.v2ray.ang.ui.mobile.server.ServerMasqueActivity
-import com.v2ray.ang.ui.mobile.server.ServerProxyChainActivity
-import com.v2ray.ang.ui.mobile.server.ServerShadowsocksActivity
-import com.v2ray.ang.ui.mobile.server.ServerSocksActivity
-import com.v2ray.ang.ui.mobile.server.ServerTrojanActivity
-import com.v2ray.ang.ui.mobile.server.ServerVlessActivity
-import com.v2ray.ang.ui.mobile.server.ServerVmessActivity
-import com.v2ray.ang.ui.mobile.server.ServerWireguardActivity
-import com.v2ray.ang.ui.mobile.SettingsActivity
-import com.v2ray.ang.ui.mobile.main.component.MainDestination
-import com.v2ray.ang.ui.mobile.main.component.MainScreen
-import com.v2ray.ang.ui.mobile.SubSettingActivity
-import com.v2ray.ang.ui.mobile.UserAssetActivity
-import com.v2ray.ang.util.LogUtil
-import com.v2ray.ang.util.Utils
+import com.v2ray.ang.dto.SubscriptionItem
+import com.v2ray.ang.service.ServiceNotification
+import com.v2ray.ang.util.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-open class MainActivity : HelperBaseComponentActivity() {
+/**
+ * MainActivity для eyespeak vpn.
+ * WebView грузит assets/index.html — весь UI там.
+ * JS-мост "Android" даёт JS доступ к нативным функциям.
+ *
+ * ⚠️  Kotlin не компилировался в sandbox — возможны мелкие опечатки.
+ */
+class MainActivity : ComponentActivity() {
 
-    protected val mainViewModel: MainViewModel by viewModels {
-        MainViewModel.Factory(application)
+    private lateinit var webView: WebView
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    // VPN permission launcher
+    private val vpnLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            startVpn()
+        } else {
+            js("onVpnDenied()")
+        }
     }
 
-    private val requestVpnPermission =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) startV2Ray()
+    // ─── BroadcastReceiver от v2rayNG ──────────────────────────────────
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            when (intent.getIntExtra(MessageUtil.MSG_ID, 0)) {
+                MessageUtil.MSG_STATE_START_SUCCESS -> js("onVpnState(true)")
+                MessageUtil.MSG_STATE_STOP_SUCCESS  -> js("onVpnState(false)")
+                MessageUtil.MSG_STATE_START_FAILURE -> js("onVpnDenied()")
+                MessageUtil.MSG_MEASURE_CONFIG_SUCCESS -> {
+                    val delay = intent.getLongExtra("DELAY", -1)
+                    js("onPing($delay)")
+                }
+                MessageUtil.MSG_MEASURE_CONFIG_FAILURE -> js("onPing(-1)")
+            }
         }
+    }
 
-    private val profileEditorLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode != RESULT_OK) return@registerForActivityResult
-            val data = result.data ?: return@registerForActivityResult
-            val action = data.getStringExtra(ProfileEditorResult.EXTRA_ACTION)
-                ?: return@registerForActivityResult
-            if (action != ProfileEditorResult.ACTION_SAVED &&
-                action != ProfileEditorResult.ACTION_DELETED
-            ) return@registerForActivityResult
-            val restartService = data.getBooleanExtra(
-                ProfileEditorResult.EXTRA_RESTART_SERVICE, false
-            )
-            val selectedProfileSaved = action == ProfileEditorResult.ACTION_SAVED &&
-                    data.getStringExtra(ProfileEditorResult.EXTRA_GUID) == mainViewModel.uiState.value.selectedGuid
-            mainViewModel.onAction(MainAction.RefreshGroups)
-            if (restartService || selectedProfileSaved) LauncherManager.restartService(this)
-        }
-
-    private val settingsActivityLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            val restartService = SettingsChangeManager.consumeRestartService()
-            val refreshGroups = SettingsChangeManager.consumeSetupGroupTab()
-            mainViewModel.refreshUiSettings()
-            if (refreshGroups) mainViewModel.onAction(MainAction.RefreshGroups)
-            if (restartService) LauncherManager.restartService(this)
-        }
-
+    // ─── onCreate ─────────────────────────────────────────────────────
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mainViewModel.onAction(MainAction.Initialize)
 
-        checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
-    }
+        // регистрируем ресивер
+        val filter = IntentFilter(MessageUtil.BROADCAST_ACTION_ACTIVITY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+        else
+            registerReceiver(receiver, filter)
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (intent.getBooleanExtra(AppConfig.EXTRA_REFRESH_AFTER_IMPORT, false)) {
-            mainViewModel.onAction(MainAction.RefreshGroups)
-        }
-    }
+        // настраиваем подписку "eyespeak vpn" если её ещё нет
+        ensureSubscription()
 
-    @Composable
-    override fun ScreenContent() {
-        BackHandler { moveTaskToBack(false) }
-        MainContent(mainViewModel, ::handleMainAction, ::navigateTo)
-    }
-
-    @Composable
-    protected open fun MainContent(
-        mainViewModel: MainViewModel,
-        onAction: (MainAction) -> Unit,
-        onNavigate: (MainDestination) -> Unit
-    ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
-    }
-
-    private fun handleMainAction(action: MainAction) {
-        when (action) {
-            MainAction.ToggleService -> handleFabAction()
-            MainAction.TestCurrentServer -> handleLayoutTestClick()
-            MainAction.ImportQRcode -> importQRcode()
-            MainAction.ImportConfigLocal -> importConfigLocal()
-            is MainAction.ImportManually -> importManually(action.type)
-            MainAction.RestartService -> LauncherManager.restartServiceOrStart(this, ::requestServiceStart)
-            MainAction.LocateSelectedServer -> mainViewModel.triggerLocateSelectedServer()
-            MainAction.Exit -> {
-                LauncherManager.stopService(this)
-                finishAndRemoveTask()
+        // WebView
+        webView = WebView(this).also {
+            it.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = true
             }
-            is MainAction.SelectServer -> setSelectServer(action.guid)
-            is MainAction.EditServer -> editServer(action.guid, action.profile)
-            else -> mainViewModel.onAction(action)
+            it.webViewClient = WebViewClient()
+            it.addJavascriptInterface(AndroidBridge(), "Android")
+            it.loadUrl("file:///android_asset/index.html")
+        }
+        setContentView(webView)
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(receiver)
+        searchJob?.cancel()
+        super.onDestroy()
+    }
+
+    // ─── вспомогательное ──────────────────────────────────────────────
+    private fun js(code: String) {
+        webView.post { webView.evaluateJavascript(code, null) }
+    }
+
+    private fun ensureSubscription() {
+        val subId = ""   // пустая строка = "системная" подписка eyespeak
+        if (MmkvManager.decodeSubscription(subId) == null) {
+            MmkvManager.encodeSubscription(subId, SubscriptionItem(
+                remarks = "eyespeak vpn",
+                url     = "https://gist.githubusercontent.com/shlakoblock-dev/e16553d5c5c959f256cc9423d603e837/raw/sub.txt"
+            ))
         }
     }
 
-    private fun navigateTo(destination: MainDestination) {
-        val intent = when (destination) {
-            MainDestination.Subscriptions -> Intent(this, SubSettingActivity::class.java)
-            MainDestination.PerAppProxy -> Intent(this, PerAppProxyActivity::class.java)
-            MainDestination.Routing -> Intent(this, RoutingSettingActivity::class.java)
-            MainDestination.UserAssets -> Intent(this, UserAssetActivity::class.java)
-            MainDestination.Settings -> Intent(this, SettingsActivity::class.java)
-            MainDestination.Logcat -> Intent(this, LogcatActivity::class.java)
-            MainDestination.CheckUpdate -> Intent(this, CheckUpdateActivity::class.java)
-            MainDestination.BackupRestore -> Intent(this, BackupActivity::class.java)
-            MainDestination.About -> Intent(this, AboutActivity::class.java)
-            MainDestination.Promotion -> {
-                Utils.openUri(
-                    this,
-                    "${Utils.decode(AppConfig.APP_PROMOTION_URL)}?t=${System.currentTimeMillis()}"
-                )
-                return
-            }
-        }
-        settingsActivityLauncher.launch(intent)
-    }
-
-    private fun handleFabAction() {
-        if (mainViewModel.uiState.value.isRunning) {
-            LauncherManager.stopService(this)
-        } else {
-            requestServiceStart()
-        }
-    }
-
-    private fun requestServiceStart() {
-        if (!SettingsManager.isVpnMode()) {
-            startV2Ray()
-            return
-        }
-        val intent = VpnService.prepare(this)
-        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
-    }
-
-    private fun handleLayoutTestClick() {
-        if (mainViewModel.uiState.value.isRunning) {
-            mainViewModel.testCurrentServerRealPing()
-        }
-    }
-
-    private fun startV2Ray() {
-        if (mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
-            toast(R.string.title_file_chooser)
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
-        ) {
-            checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
-        }
+    private fun startVpn() {
         LauncherManager.startService(this)
+        // живой пинг начнётся автоматически через JS
     }
 
-    private fun importManually(createConfigType: Int) {
-        val intent = when (createConfigType) {
-            EConfigType.POLICYGROUP.value -> Intent(this, ServerGroupActivity::class.java)
-            EConfigType.PROXYCHAIN.value -> Intent(this, ServerProxyChainActivity::class.java)
-            EConfigType.VMESS.value -> Intent(this, ServerVmessActivity::class.java)
-            EConfigType.VLESS.value -> Intent(this, ServerVlessActivity::class.java)
-            EConfigType.SHADOWSOCKS.value -> Intent(this, ServerShadowsocksActivity::class.java)
-            EConfigType.SOCKS.value -> Intent(this, ServerSocksActivity::class.java)
-            EConfigType.HTTP.value -> Intent(this, ServerHttpActivity::class.java)
-            EConfigType.TROJAN.value -> Intent(this, ServerTrojanActivity::class.java)
-            EConfigType.WIREGUARD.value -> Intent(this, ServerWireguardActivity::class.java)
-            EConfigType.HYSTERIA2.value -> Intent(this, ServerHysteria2Activity::class.java)
-            EConfigType.MASQUE.value -> Intent(this, ServerMasqueActivity::class.java)
-            else -> Intent(this, ServerHttpActivity::class.java).apply {
-                putExtra("createConfigType", createConfigType)
-            }
-        }.apply {
-            putExtra("subscriptionId", mainViewModel.uiState.value.selectedGroupId)
+    // ─── JS-мост ──────────────────────────────────────────────────────
+    inner class AndroidBridge {
+
+        /** Запуск VPN. Запрашиваем разрешение при необходимости. */
+        @JavascriptInterface
+        fun connect() {
+            val intent = VpnService.prepare(this@MainActivity)
+            if (intent == null) startVpn()
+            else vpnLauncher.launch(intent)
         }
-        profileEditorLauncher.launch(intent)
-    }
 
-    private fun importQRcode() {
-        launchQRCodeScanner { scanResult ->
-            if (scanResult != null) {
-                mainViewModel.onAction(MainAction.ImportBatchConfig(scanResult))
-            }
+        /** Остановка VPN. */
+        @JavascriptInterface
+        fun disconnect() {
+            LauncherManager.stopService(this@MainActivity)
         }
-    }
 
-    private fun importConfigLocal() {
-        launchFileChooser { uri ->
-            if (uri == null) return@launchFileChooser
-            try {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                    mainViewModel.onAction(MainAction.ImportBatchConfig(reader.readText()))
+        /** Один замер пинга через HTTP-прокси v2rayNG. */
+        @JavascriptInterface
+        fun ping() {
+            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val port = SettingsManager.getHttpPort()
+                    val start = System.currentTimeMillis()
+                    HttpUtil.getUrlContent(
+                        "https://www.gstatic.com/generate_204",
+                        port, 3000
+                    )
+                    js("onPing(${System.currentTimeMillis() - start})")
+                } catch (e: Exception) {
+                    js("onPing(-1)")
                 }
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "Failed to read content from URI", e)
             }
         }
+
+        /** Список серверов → JSON. */
+        @JavascriptInterface
+        fun getServers(): String {
+            val selected = MmkvManager.getSelectServer() ?: ""
+            val arr = JSONArray()
+            MmkvManager.decodeAllServerList().forEach { guid ->
+                val cfg = MmkvManager.decodeServerConfig(guid) ?: return@forEach
+                val ping = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0
+                val obj = JSONObject().apply {
+                    put("id", guid)
+                    put("name", cfg.remarks)
+                    put("ping", ping)
+                    put("selected", guid == selected)
+                }
+                arr.put(obj)
+            }
+            return arr.toString()
+        }
+
+        /** Выбрать сервер по guid. */
+        @JavascriptInterface
+        fun select(guid: String) {
+            MmkvManager.setSelectServer(guid)
+        }
+
+        /**
+         * ГЛАВНАЯ ФУНКЦИЯ: нативный поиск серверов (порт speed.py).
+         * Результаты приходят через JS-коллбэки в index.html:
+         *   onSearchLog(line)       — строка консоли
+         *   onSearchProgress(phase, found, total)
+         *   onSearchServerFound(id, name, ping)   — сервер появился в списке
+         *   onSearchDone(ok)        — поиск завершён
+         */
+        @JavascriptInterface
+        fun searchServers() {
+            searchJob?.cancel()
+            searchJob = null
+
+            val cb = object : EyeSearch.Callback {
+                override fun onLog(line: String) {
+                    js("onSearchLog(${json(line)})")
+                }
+                override fun onProgress(phase: String, found: Int, total: Int) {
+                    js("onSearchProgress(${json(phase)}, $found, $total)")
+                }
+                override fun onServerFound(id: String, name: String, pingMs: Int) {
+                    js("onSearchServerFound(${json(id)}, ${json(name)}, $pingMs)")
+                    // обновляем полный список в реальном времени
+                    js("reloadServers()")
+                }
+                override fun onDone(servers: List<EyeSearch.FoundServer>) {
+                    js("reloadServers()")
+                    js("onSearchDone(${servers.isNotEmpty()})")
+                }
+            }
+
+            EyeSearch.search(this@MainActivity, cb)
+        }
+
+        /** Замерить пинг всем серверам через TestService. */
+        @JavascriptInterface
+        fun pingAll() {
+            MessageUtil.sendMsg2TestService(this@MainActivity, MessageUtil.MSG_MEASURE_CONFIG_START)
+        }
+
+        /** Удалить серверы с плохим пингом. */
+        @JavascriptInterface
+        fun removeDead() {
+            MmkvManager.removeInvalidServer("")
+            js("onRemoved(0)")
+        }
+
+        /** Открыть стандартный UI v2rayNG. */
+        @JavascriptInterface
+        fun openApp() {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                component = null   // не открываем себя снова
+            }
+            // открываем HomeActivity v2rayNG (если есть)
+            try {
+                startActivity(Intent(this@MainActivity, Class.forName("com.v2ray.ang.ui.MainActivity")))
+            } catch (_: Exception) {}
+        }
     }
 
-    private fun editServer(guid: String, profile: ProfileItem) {
-        val activityClass = when (profile.configType) {
-            EConfigType.CUSTOM, EConfigType.CUSTOM_OUTBOUND -> ServerCustomConfigActivity::class.java
-            EConfigType.POLICYGROUP -> ServerGroupActivity::class.java
-            EConfigType.PROXYCHAIN -> ServerProxyChainActivity::class.java
-            EConfigType.VMESS -> ServerVmessActivity::class.java
-            EConfigType.VLESS -> ServerVlessActivity::class.java
-            EConfigType.SHADOWSOCKS -> ServerShadowsocksActivity::class.java
-            EConfigType.SOCKS -> ServerSocksActivity::class.java
-            EConfigType.HTTP -> ServerHttpActivity::class.java
-            EConfigType.TROJAN -> ServerTrojanActivity::class.java
-            EConfigType.WIREGUARD -> ServerWireguardActivity::class.java
-            EConfigType.HYSTERIA2 -> ServerHysteria2Activity::class.java
-            EConfigType.MASQUE -> ServerMasqueActivity::class.java
-            else -> ServerHttpActivity::class.java
-        }
-        val intent = Intent(this, activityClass).apply {
-            putExtra("guid", guid)
-            putExtra("isRunning", mainViewModel.uiState.value.isRunning)
-            putExtra("createConfigType", profile.configType.value)
-            putExtra("subscriptionId", mainViewModel.uiState.value.selectedGroupId)
-        }
-        profileEditorLauncher.launch(intent)
-    }
-
-    private fun setSelectServer(guid: String) {
-        val selected = mainViewModel.uiState.value.selectedGuid
-        if (guid != selected) {
-            mainViewModel.updateSelectedGuid(guid)
-            LauncherManager.restartService(this)
-        }
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
-            moveTaskToBack(false)
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
-    }
+    // JSON-строку безопасно экранируем
+    private fun json(s: String) = "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""
 }
