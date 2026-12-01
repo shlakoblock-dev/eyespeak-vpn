@@ -28,7 +28,6 @@ jobs:
         run: |
           mkdir -p V2rayNG/app/libs
           curl -L --fail -o V2rayNG/app/libs/libv2ray.aar \
-            https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.26/libv2ray.aar
             https://github.com/2dust/AndroidLibXrayLite/releases/download/v25.4.17/libv2ray.aar
 
       - name: Decode keystore
