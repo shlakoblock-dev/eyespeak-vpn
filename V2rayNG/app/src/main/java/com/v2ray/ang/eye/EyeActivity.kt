@@ -110,22 +110,22 @@ class EyeActivity : ComponentActivity() {
             if (searching) return
             searching = true
             lifecycleScope.launch(Dispatchers.IO) {
+                var found = 0
                 try {
-                    EyeSearch.run(this@EyeActivity, object : EyeSearch.Callback {
+                    found = EyeSearch.run(this@EyeActivity, object : EyeSearch.Callback {
                         override fun onLog(line: String) = js("onSearchLog(${q(line)})")
                         override fun onProgress(phase: String, found: Int, total: Int) =
                             js("onSearchProgress(${q(phase)}, $found, $total)")
                         override fun onFound(guid: String, name: String, pingMs: Long) {
                             js("onSearchServerFound(${q(guid)}, ${q(name)}, $pingMs)")
-                            js("reloadServers()")
                         }
                     })
-                } catch (e: Exception) {
-                    js("onSearchLog(${q("[FAIL] " + (e.message ?: "ошибка"))})")
+                } catch (e: Throwable) {
+                    js("onSearchLog(${q("[FAIL] " + (e.message ?: e.javaClass.simpleName))})")
                 } finally {
                     searching = false
                     js("reloadServers()")
-                    js("onSearchDone(true)")
+                    js("onSearchDone(${found > 0})")
                 }
             }
         }
@@ -133,13 +133,16 @@ class EyeActivity : ComponentActivity() {
         @JavascriptInterface
         fun pingAll() {
             lifecycleScope.launch(Dispatchers.IO) {
-                val list = MmkvManager.decodeServerList(EyeSearch.SUB_ID)
-                list.forEach { guid ->
-                    val ms = EyeSearch.measure(this@EyeActivity, guid)
-                    MmkvManager.encodeServerTestDelayMillis(guid, ms)
-                    js("reloadServers()")
+                try {
+                    MmkvManager.decodeServerList(EyeSearch.SUB_ID).forEach { guid ->
+                        val ms = EyeSearch.measureSafe(this@EyeActivity, guid)
+                        MmkvManager.encodeServerTestDelayMillis(guid, ms)
+                        js("reloadServers()")
+                    }
+                    js("onTestDone(true)")
+                } catch (e: Throwable) {
+                    js("onTestDone(false)")
                 }
-                js("onTestDone(true)")
             }
         }
 
