@@ -17,7 +17,7 @@
   #searchOverlay {
     display: none;
     position: fixed; inset: 0; background: rgba(0,0,0,0.92);
-    z-index: 100; padding: 16px; overflow-y: auto;
+    z-index: 100; padding: 40px 16px 16px; overflow-y: auto;
     flex-direction: column;
   }
   #searchOverlay.active { display: flex; }
@@ -80,6 +80,54 @@ const GLYPHS = "ABCDEF0123456789!@#$%^&*+-=<>?/\\|_";
 const SPIN = "|/-\\";
 const PROMPT = "root@eyespeak:~# ";
 
+// ───────── язык: ru по умолчанию, переключается командой ./lang ───────────
+const I18N = {
+  ru: {
+    connected: "Подключено", connecting: "Подключение...", off: "Отключено",
+    notFirst: "Сначала отключись", tunnelStart: "Запуск туннеля", disconnecting: "Отключаюсь",
+    tunnelOk: "Туннель работает", noReply: "Нет ответа", tunnelDead: "Туннель не отвечает",
+    noVpnPerm: "Нет разрешения на VPN", tunnelStopped: "Туннель остановлен",
+    noServers: "Серверов нет: обнови подписку", searchBusy: "Поиск уже идёт",
+    searching: "Ищу серверы...", busy: "Уже занят: ", pingAll: "Проверяю все конфиги",
+    pingDone: "Пинг замерен", pingAborted: "Проверка прервана",
+    cleaning: "Удаляю нерабочие", removed: "Удалено: ", searchDone: "Поиск завершён",
+    noAlive: "Нет рабочих серверов", phaseInit: "инициализация...",
+    phaseFetch: "скачиваю источники...", phaseParse: "извлекаю конфиги...",
+    phaseTcp: "проверяю порты...", phasePing: "замеряю пинг...",
+    found: "найдено серверов: ", done: "готово!", noAliveShort: "живых не нашлось",
+    back: "< назад", next: "дальше >", boot: "eyespeak os v1.0.0 (tty1)",
+    langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
+    cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
+    cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
+    cmdRemove: "./удалить_нерабочие", cmdOpen: "./открыть_приложение",
+    cmdClear: "./очистить_лог", cmdLang: "./язык"
+  },
+  en: {
+    connected: "Connected", connecting: "Connecting...", off: "Disconnected",
+    notFirst: "Disconnect first", tunnelStart: "Starting tunnel", disconnecting: "Disconnecting",
+    tunnelOk: "Tunnel is up", noReply: "No reply", tunnelDead: "Tunnel not responding",
+    noVpnPerm: "VPN permission denied", tunnelStopped: "Tunnel stopped",
+    noServers: "No servers: update the subscription", searchBusy: "Search already running",
+    searching: "Searching servers...", busy: "Busy: ", pingAll: "Pinging all configs",
+    pingDone: "Ping done", pingAborted: "Ping aborted",
+    cleaning: "Removing dead configs", removed: "Removed: ", searchDone: "Search finished",
+    noAlive: "No working servers", phaseInit: "initializing...",
+    phaseFetch: "downloading sources...", phaseParse: "extracting configs...",
+    phaseTcp: "checking ports...", phasePing: "measuring ping...",
+    found: "servers found: ", done: "done!", noAliveShort: "nothing alive",
+    back: "< back", next: "next >", boot: "eyespeak os v1.0.0 (tty1)",
+    langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
+    cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
+    cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
+    cmdRemove: "./remove_dead", cmdOpen: "./open_app",
+    cmdClear: "./clear_log", cmdLang: "./lang"
+  }
+};
+const LANG_KEY = "eyespeak_lang";
+let lang = "ru";
+try { lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ru"; } catch (e) { }
+const tr = k => (I18N[lang] && I18N[lang][k]) || I18N.ru[k] || k;
+
 let servers = [];
 let selected = 0, tested = false, job = null;
 const pings = [];
@@ -111,8 +159,9 @@ function anim(el, text, frames = 14) {
 }
 
 function press(el, action) {
-  if (el.dataset.lock) return;
-  el.dataset.lock = "1";
+  // замок с отметкой времени: если он залип, через 1.5с кнопка снова живая
+  if (el.dataset.lock && Date.now() - +el.dataset.lock < 1500) return;
+  el.dataset.lock = String(Date.now());
   clearInterval(jobs.get(el));
   busy.add(el);
   const text = el.dataset.text || el.textContent, N = 24;
@@ -303,12 +352,12 @@ function drawArt() {
 setInterval(drawArt, FPS_MS);
 
 // ───────── рендер UI ─────────────────────────────────────────────────────
-function connectText() { return PROMPT + (state === "off" ? "./connect" : "./disconnect"); }
+function connectText() { return PROMPT + (state === "off" ? tr("cmdConnect") : tr("cmdDisconnect")); }
 
 function render() {
   const name = servers[selected] ? servers[selected].name : "--";
-  anim($("status"), state === "on" ? "> Подключено: " + name
-                  : state === "wait" ? "> Подключение..." : "> Отключено");
+  anim($("status"), state === "on" ? "> " + tr("connected") + ": " + name
+                  : state === "wait" ? "> " + tr("connecting") : "> " + tr("off"));
   anim($("connect"), connectText());
   renderPing();
 }
@@ -322,7 +371,7 @@ function renderPing() {
 
 function rowText(i, mark) {
   const s = servers[i];
-  const p = s.ping > 0 ? " " + s.ping + "ms" : s.ping < 0 ? " dead" : "";
+  const p = s.ping > 0 ? " " + s.ping + "ms" : s.ping < 0 ? " " + tr("dead") : "";
   return (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + p;
 }
 
@@ -332,8 +381,8 @@ const pages = () => Math.max(1, Math.ceil(servers.length / PAGE));
 
 function navItems() {
   const n = [];
-  if (page > 0) n.push(["< назад", () => goPage(page - 1)]);
-  if (page < pages() - 1) n.push(["дальше >", () => goPage(page + 1)]);
+  if (page > 0) n.push([tr("back"), () => goPage(page - 1)]);
+  if (page < pages() - 1) n.push([tr("next"), () => goPage(page + 1)]);
   return n;
 }
 
@@ -344,7 +393,7 @@ function goPage(p) {
 }
 
 function onRowTap(i) {
-  if (state !== "off") { log("[INFO] Сначала отключись"); return; }
+  if (state !== "off") { log("[INFO] " + tr("notFirst")); return; }
   selected = i;
   servers.forEach((s, k) => s.selected = k === i);
   if (window.Android) Android.select(servers[i].id);
@@ -376,7 +425,7 @@ function renderServers() {
     el.onclick = () => press(el, action);
     anim(el, text);
   });
-  if (!servers.length) log("[INFO] Серверов нет: обнови подписку");
+  if (!servers.length) log("[INFO] " + tr("noServers"));
 }
 
 function reloadServers() {
@@ -400,7 +449,7 @@ function showSearchOverlay() {
   searchTotal = 0;
   $("searchLog").textContent = "";
   $("searchFound").textContent = "";
-  $("searchPhase").textContent = "инициализация...";
+  $("searchPhase").textContent = tr("phaseInit");
   $("searchBarFill").style.width = "0%";
   $("searchOverlay").classList.add("active");
   $("art").classList.add("searching");
@@ -424,10 +473,10 @@ function onSearchProgress(phase, found, total) {
   if (total > 0) searchTotal = total;
 
   const phaseNames = {
-    "fetch": "скачиваю источники...",
-    "parse": "извлекаю конфиги...",
-    "tcp":   "проверяю порты...",
-    "ping":  "замеряю пинг..."
+    "fetch": tr("phaseFetch"),
+    "parse": tr("phaseParse"),
+    "tcp":   tr("phaseTcp"),
+    "ping":  tr("phasePing")
   };
   $("searchPhase").textContent = phaseNames[phase] || phase;
 
@@ -444,7 +493,7 @@ function onSearchProgress(phase, found, total) {
   }
 
   $("searchFound").textContent = found > 0
-    ? "найдено серверов: " + found + (searchTotal > 0 ? " / из ~" + searchTotal + " проверено" : "")
+    ? tr("found") + found + (searchTotal > 0 ? " / из ~" + searchTotal + " проверено" : "")
     : "";
 }
 
@@ -453,13 +502,13 @@ function onSearchServerFound(id, name, pingMs) {
   el.textContent += "[ OK ] " + name + " " + pingMs + "ms\n";
   el.scrollTop = el.scrollHeight;
   searchFoundCount++;
-  $("searchFound").textContent = "найдено серверов: " + searchFoundCount;
+  $("searchFound").textContent = tr("found") + searchFoundCount;
 }
 
 function onSearchDone(ok) {
   $("searchBarFill").style.width = "100%";
-  $("searchPhase").textContent = ok ? "готово!" : "живых не нашлось";
-  onSearchLog(ok ? "[ OK ] Поиск завершён" : "[WARN] Нет рабочих серверов");
+  $("searchPhase").textContent = ok ? tr("done") : tr("noAliveShort");
+  onSearchLog(ok ? "[ OK ] " + tr("searchDone") : "[WARN] " + tr("noAlive"));
 
   job = null;
   reloadServers();
@@ -474,11 +523,11 @@ function onSearchDone(ok) {
 function toggleConnect() {
   if (state === "off") {
     state = "wait"; fails = 0; since = Date.now(); pings.length = 0;
-    log("[....] Запуск туннеля");
+    log("[....] " + tr("tunnelStart"));
     if (window.Android) Android.connect();
   } else {
     state = "off"; ping = null;
-    log("[ OK ] Отключаюсь");
+    log("[ OK ] " + tr("disconnecting"));
     if (window.Android) Android.disconnect();
   }
   render();
@@ -487,11 +536,11 @@ function toggleConnect() {
 function onVpnState(running) {
   if (running && state === "off" && Date.now() - since > 5000) { state = "wait"; since = Date.now(); render(); }
   if (!running && state !== "off" && Date.now() - since > 3000) {
-    state = "off"; ping = null; log("[INFO] Туннель остановлен"); render();
+    state = "off"; ping = null; log("[INFO] " + tr("tunnelStopped")); render();
   }
 }
 
-function onVpnDenied() { state = "off"; log("[FAIL] Нет разрешения на VPN"); render(); }
+function onVpnDenied() { state = "off"; log("[FAIL] " + tr("noVpnPerm")); render(); }
 
 function onPing(ms) {
   waiting = false;
@@ -500,13 +549,13 @@ function onPing(ms) {
     if (state === "off" && Date.now() - since < 5000) return;
     ping = ms; fails = 0; state = "on";
     pings.push(ms); if (pings.length > 24) pings.shift();
-    if (first) { log("[ OK ] Туннель работает"); render(); } else renderPing();
+    if (first) { log("[ OK ] " + tr("tunnelOk")); render(); } else renderPing();
   } else if (state === "on") {
     ping = null;
-    if (++fails >= 3) { state = "wait"; since = Date.now(); log("[WARN] Нет ответа"); render(); }
+    if (++fails >= 3) { state = "wait"; since = Date.now(); log("[WARN] " + tr("noReply")); render(); }
     else renderPing();
   } else if (state === "wait" && Date.now() - since > 15000) {
-    log("[FAIL] Туннель не отвечает");
+    log("[FAIL] " + tr("tunnelDead"));
     toggleConnect();
   }
 }
@@ -519,13 +568,13 @@ function askPing() {
 
 // ───────── действия ──────────────────────────────────────────────────────
 function startJob(name, text) {
-  if (job) { log("[INFO] Уже занят: " + job); return false; }
+  if (job) { log("[INFO] " + tr("busy") + job); return false; }
   job = name; log(text); return true;
 }
 
 function searchServers() {
-  if (searchRunning) { log("[INFO] Поиск уже идёт"); return; }
-  if (!startJob("search", "[SRCH] Ищу серверá...")) return;
+  if (searchRunning) { log("[INFO] " + tr("searchBusy")); return; }
+  if (!startJob("search", "[SRCH] " + tr("searching"))) return;
   showSearchOverlay();
   if (window.Android) Android.searchServers();
   else {
@@ -539,14 +588,14 @@ function searchServers() {
 }
 
 function pingAll() {
-  if (!startJob("ping", "[PING] Проверяю все конфиги")) return;
+  if (!startJob("ping", "[PING] " + tr("pingAll"))) return;
   if (window.Android) Android.pingAll();
 }
 function onTestProgress(left) { if (job === "ping") put($("foot"), "ping: " + left); }
 function onTestDone(ok) {
   if (job !== "ping") return;
   job = null; tested = true;
-  log(ok ? "[ OK ] Пинг замерен" : "[FAIL] Проверка прервана");
+  log(ok ? "[ OK ] " + tr("pingDone") : "[FAIL] " + tr("pingAborted"));
   reloadServers();
   if (menuOpen) buildMenu();
 }
@@ -559,12 +608,12 @@ function onSubUpdated(ok, failed, count) {
 }
 
 function removeDead() {
-  if (!startJob("clean", "[....] Удаляю нерабочие")) return;
+  if (!startJob("clean", "[....] " + tr("cleaning"))) return;
   if (window.Android) Android.removeDead();
 }
 function onRemoved(count) {
   job = null; tested = false;
-  log("[ OK ] Удалено: " + count);
+  log("[ OK ] " + tr("removed") + count);
   reloadServers();
   if (menuOpen) buildMenu();
 }
@@ -572,13 +621,14 @@ function onRemoved(count) {
 // ───────── меню (без admin) ───────────────────────────────────────────────
 function menuItems() {
   const items = [
-    ["> ./update_sub", searchServers],     // теперь вызывает нативный поиск
-    ["> ./ping_all", pingAll]
+    ["> " + tr("cmdUpdate"), searchServers],     // нативный поиск
+    ["> " + tr("cmdPing"), pingAll]
   ];
-  if (tested) items.push(["> ./remove_dead", removeDead]);
+  if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);
   items.push(
-    ["> ./open_app",   () => { if (window.Android) Android.openApp(); }],
-    ["> ./clear_log",  () => { $("log").textContent = ""; }]
+    ["> " + tr("cmdOpen"),   () => { if (window.Android) Android.openApp(); }],
+    ["> " + tr("cmdClear"),  () => { $("log").textContent = ""; }],
+    ["> " + tr("cmdLang") + " [" + lang.toUpperCase() + "]", toggleLang]
   );
   return items;
 }
@@ -595,10 +645,21 @@ function buildMenu() {
   }, i * 120));
 }
 
+// переключение языка: сохраняем, перерисовываем всё, что уже выведено
+function toggleLang() {
+  lang = lang === "ru" ? "en" : "ru";
+  try { localStorage.setItem(LANG_KEY, lang); } catch (e) { }
+  log("[ OK ] " + tr("langSwitched"));
+  anim($("menuBtn"), PROMPT + (menuOpen ? tr("cmdClose") : tr("cmdMenu")));
+  if (menuOpen) buildMenu();
+  renderServers();
+  render();
+}
+
 function toggleMenu() {
   menuOpen = !menuOpen;
   const box = $("menu");
-  anim($("menuBtn"), PROMPT + (menuOpen ? "./menu --close" : "./menu"));
+  anim($("menuBtn"), PROMPT + (menuOpen ? tr("cmdClose") : tr("cmdMenu")));
   if (menuOpen) buildMenu();
   else {
     const run = ++menuRun;
@@ -608,10 +669,15 @@ function toggleMenu() {
 }
 
 // ───────── старт ─────────────────────────────────────────────────────────
+$("art").onclick = () => {
+  if (searchRunning) return;
+  since = Date.now();
+  toggleConnect();
+};
 $("connect").onclick = () => press($("connect"), () => { since = Date.now(); toggleConnect(); });
 $("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
-["eyespeak os v1.0.0 (tty1)", PROMPT + "./init"].forEach(t => line($("boot"), t));
-anim($("menuBtn"), PROMPT + "./menu");
+[tr("boot"), PROMPT + "./init"].forEach(t => line($("boot"), t));
+anim($("menuBtn"), PROMPT + tr("cmdMenu"));
 reloadServers();
 
 // ───────── тик: курсор, разделители, граф, глюки ─────────────────────────
@@ -632,7 +698,7 @@ setInterval(() => {
     ? "  [" + pings.map(v => "▁▂▃▄▅▆▇█"[Math.min(7, v / top * 7 | 0)]).join("") + "]"
     : "  [" + " ".repeat(tick % 12) + "·" + " ".repeat(11 - tick % 12) + "]");
   if (job !== "ping") put($("foot"), "eyespeak@tty1 " + SPIN[tick % 4] +
-    (state === "on" ? " secure" : " idle"));
+    (state === "on" ? " " + tr("secure") : " " + tr("idle")));
   if (tick % 28 === 0) {
     const all = [...document.querySelectorAll("#boot .line, #servers .line, #menu .line, #status")];
     const el = all[Math.random() * all.length | 0];
