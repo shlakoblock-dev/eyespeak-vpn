@@ -8,7 +8,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write 
+      contents: write
 
     steps:
       - name: Checkout
@@ -26,12 +26,19 @@ jobs:
           echo "y" | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager \
             "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
 
       - name: Download libv2ray.aar
         run: |
           mkdir -p V2rayNG/app/libs
           curl -L --fail -o V2rayNG/app/libs/libv2ray.aar \
             https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.26/libv2ray.aar
+
+      - name: Build libhevtun
+        run: bash compile-hevtun.sh
+
+      - name: Copy libhevtun
+        run: cp -r libs V2rayNG/app
 
       - name: Decode keystore
         run: |
@@ -60,11 +67,9 @@ jobs:
           path: V2rayNG/app/build/outputs/**/*.apk
           if-no-files-found: error
 
-      # Создаем GitHub Release с новым названием
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          # Тег и имя релиза будут в формате eyespeak-app-1.НОМЕР_СБОРКИ
           tag_name: eyespeak-app-1.${{ github.run_number }}
           name: "eyespeak-app-1.${{ github.run_number }}"
           draft: false
