@@ -87,6 +87,10 @@ open class MainActivity : HelperBaseComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // eyespeak: стоковый интерфейс не показываем, сразу уходим на свой экран
+        startActivity(android.content.Intent(this, com.v2ray.ang.eye.EyeActivity::class.java))
+        finish()
+        return
         mainViewModel.onAction(MainAction.Initialize)
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}

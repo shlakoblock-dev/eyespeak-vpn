@@ -79,6 +79,12 @@ class QSTileService : TileService() {
      */
     override fun onClick() {
         super.onClick()
+        // тап по плитке открывает eyespeak, а не стоковый экран
+        startActivityAndCollapse(
+            android.content.Intent(this, com.v2ray.ang.eye.EyeActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return
         when (qsTile.state) {
             Tile.STATE_INACTIVE -> {
                 LauncherManager.startServiceFromToggle(this)

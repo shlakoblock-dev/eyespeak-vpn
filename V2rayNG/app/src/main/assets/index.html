@@ -65,6 +65,7 @@
 <div id="log"></div>
 <div class="line" id="status"></div>
 <div class="line" id="ping"></div>
+<div class="line" id="pingStop" style="display:none"></div>
 <div class="line dim" id="graph"></div>
 <div class="line"></div>
 <div class="line" id="connect"></div>
@@ -97,7 +98,7 @@ const I18N = {
     phaseFetch: "скачиваю источники...", phaseParse: "извлекаю конфиги...",
     phaseTcp: "проверяю порты...", phasePing: "замеряю пинг...",
     found: "найдено серверов: ", done: "готово!", noAliveShort: "живых не нашлось",
-    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
@@ -117,7 +118,7 @@ const I18N = {
     phaseFetch: "downloading sources...", phaseParse: "extracting configs...",
     phaseTcp: "checking ports...", phasePing: "measuring ping...",
     found: "servers found: ", done: "done!", noAliveShort: "nothing alive",
-    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
@@ -608,12 +609,19 @@ function searchServers() {
 
 function pingAll() {
   if (!startJob("ping", "[PING] " + tr("pingAll"))) return;
+  anim($("pingStop"), PROMPT + tr("stopPing"));
+  $("pingStop").style.display = "block";
+  $("pingStop").onclick = () => press($("pingStop"), stopPing);
   if (window.Android) Android.pingAll();
 }
 function onTestProgress(left) { if (job === "ping") put($("foot"), "ping: " + left); }
+function stopPing() {
+  if (window.Android) Android.stopPing();
+}
 function onTestDone(ok) {
   if (job !== "ping") return;
   job = null; tested = true;
+  $("pingStop").style.display = "none";
   log(ok ? "[ OK ] " + tr("pingDone") : "[FAIL] " + tr("pingAborted"));
   reloadServers();
   if (menuOpen) buildMenu();

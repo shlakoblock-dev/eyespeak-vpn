@@ -28,6 +28,7 @@ import org.json.JSONObject
 class EyeActivity : ComponentActivity() {
 
     private lateinit var web: WebView
+    private var pingJob: kotlinx.coroutines.Job? = null
     @Volatile private var searching = false
 
     private val vpnLauncher = registerForActivityResult(
@@ -156,7 +157,8 @@ class EyeActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun pingAll() {
-            lifecycleScope.launch(Dispatchers.IO) {
+            pingJob?.cancel()
+            pingJob = lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     ensureCore()
                     MmkvManager.decodeServerList(EyeSearch.SUB_ID).forEach { guid ->
@@ -169,6 +171,14 @@ class EyeActivity : ComponentActivity() {
                     js("onTestDone(false)")
                 }
             }
+        }
+
+        /** Останавливает проверку пинга; оставшиеся серверы не трогаем. */
+        @JavascriptInterface
+        fun stopPing() {
+            pingJob?.cancel()
+            pingJob = null
+            js("onTestDone(false)")
         }
 
         @JavascriptInterface
