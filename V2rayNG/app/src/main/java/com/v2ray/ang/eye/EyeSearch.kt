@@ -130,8 +130,12 @@ object EyeSearch {
         } ?: -1L
 
     fun measure(context: Context, guid: String): Long = try {
-        val res = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
-        if (!res.status) -1L else CoreNativeManager.measureOutboundDelay(res.content, TEST_URL)
+        // сначала бинарник xray, как в sub.py; если его нет в сборке — старый замер через ядро
+        val viaBinary = XrayMeasure.measure(context, guid)
+        if (viaBinary != -2L) viaBinary else {
+            val res = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
+            if (!res.status) -1L else CoreNativeManager.measureOutboundDelay(res.content, TEST_URL)
+        }
     } catch (e: Throwable) { -1L }
 
     private fun addProfile(raw: String, cb: Callback): String? = try {
