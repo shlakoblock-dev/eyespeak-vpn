@@ -43,6 +43,7 @@
   /* eye pulse while searching */
   #art.searching { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.6; } }
+  #searchBg { margin-top: 12px; padding: 8px 10px; border: 1px solid #fff; display: none; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -54,6 +55,7 @@
   <div id="searchPhase">инициализация...</div>
   <div id="searchLog"></div>
   <div id="searchFound"></div>
+  <div id="searchBg"></div>
 </div>
 
 <div id="boot"></div>
@@ -95,7 +97,7 @@ const I18N = {
     phaseFetch: "скачиваю источники...", phaseParse: "извлекаю конфиги...",
     phaseTcp: "проверяю порты...", phasePing: "замеряю пинг...",
     found: "найдено серверов: ", done: "готово!", noAliveShort: "живых не нашлось",
-    back: "< назад", next: "дальше >", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
@@ -115,7 +117,7 @@ const I18N = {
     phaseFetch: "downloading sources...", phaseParse: "extracting configs...",
     phaseTcp: "checking ports...", phasePing: "measuring ping...",
     found: "servers found: ", done: "done!", noAliveShort: "nothing alive",
-    back: "< back", next: "next >", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
@@ -458,8 +460,16 @@ function showSearchOverlay() {
   $("searchFound").textContent = "";
   $("searchPhase").textContent = tr("phaseInit");
   $("searchBarFill").style.width = "0%";
+  $("searchBg").style.display = "none";
   $("searchOverlay").classList.add("active");
   $("art").classList.add("searching");
+}
+
+// прячем оверлей, поиск продолжается в фоне (searchRunning не трогаем)
+function backgroundSearch() {
+  $("searchOverlay").classList.remove("active");
+  $("art").classList.remove("searching");
+  log("[INFO] " + tr("bgStarted"));
 }
 
 function hideSearchOverlay() {
@@ -477,6 +487,7 @@ function onSearchLog(line) {
 
 function onSearchProgress(phase, found, total) {
   searchFoundCount = found;
+  if (found >= 3) { $("searchBg").textContent = tr("bgBtn"); $("searchBg").style.display = "inline-block"; }
   if (total > 0) searchTotal = total;
 
   const phaseNames = {
@@ -510,6 +521,7 @@ function onSearchServerFound(id, name, pingMs) {
   el.scrollTop = el.scrollHeight;
   searchFoundCount++;
   $("searchFound").textContent = tr("found") + searchFoundCount;
+  reloadServers();
 }
 
 function onSearchDone(ok) {
@@ -633,7 +645,6 @@ function menuItems() {
   ];
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);
   items.push(
-    ["> " + tr("cmdOpen"),   () => { if (window.Android) Android.openApp(); }],
     ["> " + tr("cmdClear"),  () => { $("log").textContent = ""; }],
     ["> " + tr("cmdLang") + " [" + lang.toUpperCase() + "]", toggleLang]
   );
@@ -676,8 +687,8 @@ function toggleMenu() {
 }
 
 // ───────── старт ─────────────────────────────────────────────────────────
+$("searchBg").onclick = () => backgroundSearch();
 $("art").onclick = () => {
-  if (searchRunning) return;
   since = Date.now();
   toggleConnect();
 };
