@@ -10,7 +10,10 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.dto.UrlContentRequest
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -50,9 +53,20 @@ class EyeActivity : ComponentActivity() {
 
     private fun q(s: String) = JSONObject.quote(s)
 
+    /** Ядро Xray без инициализации не работает. Стоковый MainActivity делает это при старте, мы — сами. */
+    private fun ensureCore() {
+        try {
+            CoreNativeManager.initCoreEnv(this)
+        } catch (e: Throwable) {
+            LogUtil.e(AppConfig.TAG, "eye: initCoreEnv failed", e)
+        }
+    }
+
     private fun startTunnel() {
+        ensureCore()
         val guid = MmkvManager.getSelectServer()
         LauncherManager.startService(this, guid)
+        EyeMonitor.start(this)
     }
 
     inner class Bridge {
@@ -64,8 +78,18 @@ class EyeActivity : ComponentActivity() {
             else runOnUiThread { vpnLauncher.launch(intent) }
         }
 
+        /** Туннель поднят, если отвечает локальный HTTP-порт Xray. Вызывается из фонового потока WebView. */
+        @JavascriptInterface
+        fun isRunning(): Boolean = try {
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort()), 300)
+                true
+            }
+        } catch (e: Exception) { false }
+
         @JavascriptInterface
         fun disconnect() {
+            EyeMonitor.stop()
             LauncherManager.stopService(this@EyeActivity)
         }
 
@@ -134,6 +158,7 @@ class EyeActivity : ComponentActivity() {
         fun pingAll() {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
+                    ensureCore()
                     MmkvManager.decodeServerList(EyeSearch.SUB_ID).forEach { guid ->
                         val ms = EyeSearch.measureSafe(this@EyeActivity, guid)
                         MmkvManager.encodeServerTestDelayMillis(guid, ms)

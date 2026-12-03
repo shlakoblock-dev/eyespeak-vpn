@@ -597,4 +597,7 @@
     <string name="action_more">Ещё</string>
     <string name="action_clear">Очистить</string>
     <string name="connection_connected_tv">Соединено</string>
+    <string name="eye_alert_channel">Оповещения eyespeak</string>
+    <string name="eye_dead_title">Сервер умер</string>
+    <string name="eye_dead_text">Туннель не отвечает. Переподключи сервер.</string>
 </resources>

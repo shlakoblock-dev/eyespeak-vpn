@@ -594,4 +594,7 @@
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+    <string name="eye_alert_channel">eyespeak alerts</string>
+    <string name="eye_dead_title">Server is down</string>
+    <string name="eye_dead_text">Tunnel not responding. Reconnect the server.</string>
 </resources>

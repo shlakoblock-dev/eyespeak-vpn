@@ -7,7 +7,7 @@
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent;
       -webkit-font-smoothing: none; font-family: monospace; font-weight: 700; }
-  body { margin: 0; padding: 12px; background: #000; color: #fff; font-size: 16px; line-height: 1.5; }
+  body { margin: 0; padding: 40px 12px 12px; background: #000; color: #fff; font-size: 16px; line-height: 1.5; }
   .line { white-space: pre-wrap; word-break: break-all; min-height: 1.5em; }
   .dim { color: #666; }
   #art { margin: 6px 0; font-size: min(3.4vw, 13px); line-height: 1.15; text-align: center; }
@@ -428,12 +428,19 @@ function renderServers() {
   if (!servers.length) log("[INFO] " + tr("noServers"));
 }
 
+let serversLoaded = false;
+
+// сортируем по пингу: живые по возрастанию, непроверенные/мёртвые в конец
+const pingKey = s => s.ping > 0 ? s.ping : 1e9;
+
 function reloadServers() {
   servers = window.Android
     ? JSON.parse(Android.getServers())
     : ["NL_Amsterdam", "DE_Frankfurt", "US_New_York"].map((name, i) => ({id: "" + i, name, ping: 0, selected: i === 0}));
+  servers.sort((a, b) => pingKey(a) - pingKey(b));
   selected = Math.max(0, servers.findIndex(s => s.selected));
-  page = Math.floor(selected / PAGE);
+  // страницу выбираем только при первой загрузке, дальше не прыгаем во время пинга
+  if (!serversLoaded) { page = Math.floor(selected / PAGE); serversLoaded = true; }
   servers.forEach((s, i) => s.selected = i === selected);
   renderServers(); render();
 }
@@ -535,7 +542,7 @@ function toggleConnect() {
 
 function onVpnState(running) {
   if (running && state === "off" && Date.now() - since > 5000) { state = "wait"; since = Date.now(); render(); }
-  if (!running && state !== "off" && Date.now() - since > 3000) {
+  if (!running && state !== "off" && Date.now() - since > 8000) {
     state = "off"; ping = null; log("[INFO] " + tr("tunnelStopped")); render();
   }
 }
@@ -708,6 +715,11 @@ setInterval(() => {
 }, 150);
 
 setInterval(() => { if (state !== "off") askPing(); }, 2000);
+// синхронизация с реальным состоянием туннеля (его могли выключить из шторки)
+setInterval(() => {
+  if (!window.Android || !Android.isRunning) return;
+  try { onVpnState(Android.isRunning()); } catch (e) { }
+}, 2000);
 askPing();
 </script>
 </body>
