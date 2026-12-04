@@ -41,6 +41,7 @@ class EyeActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        EyeUpdate.cleanup(this) // скачанный apk после перезапуска уже не нужен
         // падение пишем в файл, чтобы при следующем открытии оно показалось в логе приложения
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -86,9 +87,9 @@ class EyeActivity : ComponentActivity() {
     }
 
     override fun onBackPressed() {
-        // во время поиска «назад» останавливает его и закрывает экран
-        if (searching) searchJob?.cancel()
-        super.onBackPressed()
+        // во время поиска «назад» уводит в фон, поиск продолжается; иначе JS решает (закрыть оверлей или спросить про выход)
+        if (searching) { moveTaskToBack(true); return }
+        js("onBack()")
     }
 
     override fun onDestroy() {
@@ -147,6 +148,39 @@ class EyeActivity : ComponentActivity() {
         fun copy(text: String) {
             val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("eyespeak log", text))
+        }
+
+        /** Проверка обновлений. manual=true — ответ покажем даже если версия актуальна. */
+        @JavascriptInterface
+        fun checkUpdate(manual: Boolean) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val cur = EyeUpdate.currentNum()
+                val info = EyeUpdate.latest()
+                if (info == null) js("onUpdateInfo(-1, $cur, ${q("")}, $manual)")
+                else js("onUpdateInfo(${info.latest}, $cur, ${q(info.url)}, $manual)")
+            }
+        }
+
+        /** Скачивает apk с прогрессом и открывает системный установщик. */
+        @JavascriptInterface
+        fun downloadUpdate(url: String) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                js("onUpdLog(${q("[....] качаю обновление")})")
+                val f = EyeUpdate.download(this@EyeActivity, url) { pct -> js("onUpdProgress($pct)") }
+                if (f == null) {
+                    js("onUpdError(${q("не получилось скачать, проверь интернет")})")
+                    return@launch
+                }
+                js("onUpdLog(${q("[ OK ] скачано, открываю установщик")})")
+                js("onUpdReady()")
+                runOnUiThread { EyeUpdate.install(this@EyeActivity, f) }
+            }
+        }
+
+        /** Закрывает приложение целиком (поиск останавливается через onDestroy). */
+        @JavascriptInterface
+        fun exitApp() {
+            runOnUiThread { finishAffinity() }
         }
 
         /** Текст последнего падения (и удаляем файл, чтобы показать один раз). */

@@ -57,7 +57,7 @@ jobs:
         working-directory: V2rayNG
         run: |
           chmod 755 gradlew
-          ./gradlew assembleRelease \
+          ./gradlew assemblePlaystoreRelease \
             -Pandroid.injected.signing.store.file=${{ github.workspace }}/V2rayNG/app/eyespeak.jks \
             -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} \
             -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} \

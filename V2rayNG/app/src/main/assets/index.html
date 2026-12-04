@@ -7,7 +7,7 @@
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent;
       -webkit-font-smoothing: none; font-family: monospace; font-weight: 700; }
-  body { margin: 0; padding: 40px 12px 12px; background: #000; color: #fff; font-size: 16px; line-height: 1.5; }
+  body { margin: 0; padding: 40px 12px 110px; background: #000; color: #fff; font-size: 16px; line-height: 1.5; }
   .line { white-space: pre-wrap; word-break: break-all; min-height: 1.5em; }
   .dim { color: #666; }
   #art { margin: 6px 0; font-size: min(3.4vw, 13px); line-height: 1.15; text-align: center; }
@@ -43,7 +43,21 @@
   /* eye pulse while searching */
   #art.searching { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.6; } }
-  #searchBg { margin-top: 12px; padding: 8px 10px; border: 1px solid #fff; display: none; cursor: pointer; }
+  #searchBtns { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-bottom: 96px; }
+  #searchBg, #searchStop { padding: 8px 10px; border: 1px solid #fff; display: none; cursor: pointer; color: #fff; }
+
+  /* ── ASK / UPDATE OVERLAYS ── */
+  #askOverlay, #updOverlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.96);
+    z-index: 102; padding: 40px 16px 110px; flex-direction: column;
+  }
+  #askOverlay.active, #updOverlay.active { display: flex; }
+  #askText, #updPhase { color: #fff; font-size: 15px; margin: 8px 0; }
+  #askOverlay .btns, #updOverlay .btns { display: flex; flex-wrap: wrap; gap: 14px; color: #fff; font-size: 15px; margin-top: 12px; }
+  #askOverlay .btns span, #updOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 8px 10px; }
+  #updBar { width: 100%; height: 10px; background: #222; margin: 8px 0; }
+  #updBarFill { height: 100%; background: #fff; width: 0%; transition: width 0.2s; }
+  #updLog { flex: 1; overflow-y: auto; font-size: 12px; color: #aaa; white-space: pre-wrap; word-break: break-all; }
 
   /* ── LOG OVERLAY (лог v2rayNG, выделяемый текст) ── */
   #logOverlay {
@@ -69,7 +83,23 @@
   <div id="searchPhase">инициализация...</div>
   <div id="searchLog"></div>
   <div id="searchFound"></div>
-  <div id="searchBg"></div>
+  <div id="searchBtns"><div id="searchBg"></div><div id="searchStop"></div></div>
+</div>
+
+<!-- ASK OVERLAY (да/нет, подтверждения) -->
+<div id="askOverlay">
+  <div id="searchTitle">root@eyespeak:~# ./confirm</div>
+  <div id="askText"></div>
+  <div class="btns"><span id="askYes"></span><span id="askNo"></span></div>
+</div>
+
+<!-- UPDATE OVERLAY (обновление приложения) -->
+<div id="updOverlay">
+  <div id="searchTitle">root@eyespeak:~# ./update_app</div>
+  <div id="updPhase"></div>
+  <div id="updBar"><div id="updBarFill"></div></div>
+  <div id="updLog"></div>
+  <div class="btns"><span id="updNow"></span><span id="updLater"></span></div>
 </div>
 
 <!-- LOG OVERLAY -->
@@ -124,7 +154,8 @@ const I18N = {
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
     cmdRemove: "./удалить_нерабочие", cmdOpen: "./открыть_приложение",
-    cmdClear: "./очистить_лог", cmdLang: "./язык"
+    cmdClear: "./очистить_лог", cmdLang: "./язык", cmdUpdApp: "./проверить_обновления",
+    stopSearchConnect: "./остановить_поиск_и_подключить", continueSearch: "./продолжить_поиск", yes: "./да", no: "./нет", updNow: "./обновить", updLater: "./позже", exitQ: "выйти из eyespeak?", updAvail: "доступна новая версия", updCur: "у тебя", updUpToDate: "версия актуальна", updFail: "не удалось проверить обновления"
   },
   en: {
     connected: "Connected", connecting: "Connecting...", off: "Disconnected",
@@ -144,7 +175,8 @@ const I18N = {
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
     cmdRemove: "./remove_dead", cmdOpen: "./open_app",
-    cmdClear: "./clear_log", cmdLang: "./lang"
+    cmdClear: "./clear_log", cmdLang: "./lang", cmdUpdApp: "./check_updates",
+    stopSearchConnect: "./stop_search_and_connect", continueSearch: "./continue_search", yes: "./yes", no: "./no", updNow: "./update", updLater: "./later", exitQ: "exit eyespeak?", updAvail: "new version available", updCur: "you have", updUpToDate: "up to date", updFail: "could not check for updates"
   }
 };
 const LANG_KEY = "eyespeak_lang";
@@ -471,6 +503,9 @@ function reloadServers() {
 
 // ───────── SEARCH OVERLAY ────────────────────────────────────────────────
 let searchRunning = false;
+let pinging = false;       // пинг идёт (отдельно от job: можно пинговать во время поиска)
+let updOffered = false;    // предложили обновление в этом сеансе (до перезахода)
+let updUrl = "";
 let searchFoundCount = 0;
 let searchTotal = 0;
 
@@ -483,6 +518,8 @@ function showSearchOverlay() {
   $("searchPhase").textContent = tr("phaseInit");
   $("searchBarFill").style.width = "0%";
   $("searchBg").style.display = "none";
+  $("searchStop").textContent = cmd(tr("stopSearch"));
+  $("searchStop").style.display = "inline-block";
   $("searchOverlay").classList.add("active");
   $("art").classList.add("searching");
 }
@@ -518,6 +555,7 @@ function stopSearch() {
 
 function hideSearchOverlay() {
   searchRunning = false;
+  $("searchStop").style.display = "none";
   $("searchOverlay").classList.remove("active");
   $("art").classList.remove("searching");
 }
@@ -584,6 +622,16 @@ function onSearchDone(ok) {
 
 // ───────── подключение ────────────────────────────────────────────────────
 function toggleConnect() {
+  // подключение во время поиска: спрашиваем, что делать с поиском
+  if (state === "off" && searchRunning) {
+    showAsk("вы пытаетесь подключить vpn во время обновления подписки",
+      tr("stopSearchConnect"), () => { stopSearch(); doToggleConnect(); },
+      tr("continueSearch"), () => closeAsk());
+    return;
+  }
+  doToggleConnect();
+}
+function doToggleConnect() {
   if (state === "off") {
     state = "wait"; fails = 0; since = Date.now(); pings.length = 0;
     log("[....] " + tr("tunnelStart"));
@@ -652,7 +700,10 @@ function searchServers() {
 }
 
 function pingAll() {
-  if (!startJob("ping", "[PING] " + tr("pingAll"))) return;
+  // пинг во время поиска разрешён: замер напрямую, в обход впн
+  if (job === "search") { pinging = true; log("[PING] " + tr("pingAll") + " (поиск продолжается)"); }
+  else if (!startJob("ping", "[PING] " + tr("pingAll"))) return;
+  else pinging = true;
   anim($("pingStop"), PROMPT + tr("stopPing"));
   $("pingStop").style.display = "block";
   $("pingStop").onclick = () => press($("pingStop"), stopPing);
@@ -663,8 +714,10 @@ function stopPing() {
   if (window.Android) Android.stopPing();
 }
 function onTestDone(ok) {
-  if (job !== "ping") return;
-  job = null; tested = true;
+  if (!pinging) return;
+  pinging = false;
+  if (job === "ping") job = null;
+  tested = true;
   $("pingStop").style.display = "none";
   log(ok ? "[ OK ] " + tr("pingDone") : "[FAIL] " + tr("pingAborted"));
   reloadServers();
@@ -691,14 +744,15 @@ function onRemoved(count) {
 
 // ───────── меню (без admin) ───────────────────────────────────────────────
 // все кнопки выглядят как команды: ./название (убираем старые "> " и "./", ставим один "./")
-function cmd(s) { return "./" + String(s).replace(/^(>\s*|\.\/)/, ""); }
+function cmd(s) { return "./" + String(s).replace(/^(>\s*|\.\/)+/, ""); }
 function appVersion() { try { return Android.version(); } catch (e) { return "1.0"; } }
 
 function menuItems() {
   const items = [
     ["> " + tr("cmdUpdate"), searchServers],     // нативный поиск
     ["> " + tr("cmdPing"), pingAll],
-    [tr("cmdLog"), showLog]   // лог
+    [tr("cmdLog"), showLog],  // лог
+    [tr("cmdUpdApp"), checkUpdateNow]
   ];
   if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);
@@ -747,6 +801,60 @@ function toggleMenu() {
 
 // ───────── старт ─────────────────────────────────────────────────────────
 $("searchBg").onclick = () => backgroundSearch();
+$("searchStop").onclick = () => stopSearch();
+
+// ───────── подтверждения (да/нет) ────────────────────────────────────────────
+function showAsk(text, yesLabel, onYes, noLabel, onNo) {
+  $("askText").textContent = text;
+  $("askYes").textContent = cmd(yesLabel || tr("yes"));
+  $("askNo").textContent = cmd(noLabel || tr("no"));
+  $("askYes").onclick = () => { closeAsk(); if (onYes) onYes(); };
+  $("askNo").onclick = () => { closeAsk(); if (onNo) onNo(); };
+  $("askOverlay").classList.add("active");
+}
+function closeAsk() { $("askOverlay").classList.remove("active"); }
+
+// кнопка назад: сначала закрываем открытые оверлеи, на главном экране спрашиваем про выход
+function onBack() {
+  if ($("logOverlay").classList.contains("active")) { $("logOverlay").classList.remove("active"); return; }
+  if ($("askOverlay").classList.contains("active")) { closeAsk(); return; }
+  if ($("updOverlay").classList.contains("active")) { closeUpd(); return; }
+  if ($("searchOverlay").classList.contains("active")) { backgroundSearch(); return; }
+  showAsk(tr("exitQ"), tr("yes"), () => { if (window.Android) Android.exitApp(); }, tr("no"), () => {});
+}
+
+// ───────── обновление приложения ─────────────────────────────────────────────
+function checkUpdateNow() {
+  log("[....] " + tr("cmdUpdApp").replace("./", "") + "...");
+  if (window.Android) Android.checkUpdate(true);
+}
+// коллбэк от Kotlin: latest = -1 если проверка не удалась
+function onUpdateInfo(latest, cur, url, manual) {
+  if (latest < 0) { if (manual) log("[FAIL] " + tr("updFail")); return; }
+  if (latest <= cur) { if (manual) log("[ OK ] " + tr("updUpToDate") + " (1." + cur + ")"); return; }
+  if (!manual && updOffered) return;   // «позже» — до перезахода не напоминаем
+  updOffered = true;
+  updUrl = url;
+  $("updPhase").textContent = tr("updAvail") + " 1." + latest + " (" + tr("updCur") + " 1." + cur + ")";
+  $("updLog").textContent = "";
+  $("updBarFill").style.width = "0%";
+  $("updNow").textContent = cmd(tr("updNow"));
+  $("updLater").textContent = cmd(tr("updLater"));
+  $("updNow").onclick = () => startUpdate();
+  $("updLater").onclick = () => closeUpd();
+  $("updOverlay").classList.add("active");
+}
+function startUpdate() {
+  if (!updUrl) return;
+  $("updNow").style.display = "none";
+  $("updPhase").textContent = "./скачиваю";
+  if (window.Android) Android.downloadUpdate(updUrl);
+}
+function onUpdProgress(pct) { $("updBarFill").style.width = pct + "%"; $("updPhase").textContent = "скачано " + pct + "%"; }
+function onUpdLog(line) { $("updLog").textContent += line + "\n"; }
+function onUpdReady() { $("updBarFill").style.width = "100%"; $("updPhase").textContent = "установщик открыт"; }
+function onUpdError(msg) { onUpdLog("[FAIL] " + msg); $("updNow").style.display = "inline-block"; $("updPhase").textContent = "ошибка"; }
+function closeUpd() { $("updOverlay").classList.remove("active"); $("updNow").style.display = "inline-block"; }
 $("art").onclick = () => {
   since = Date.now();
   toggleConnect();
@@ -754,6 +862,7 @@ $("art").onclick = () => {
 $("connect").onclick = () => press($("connect"), () => { since = Date.now(); toggleConnect(); });
 $("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
 [tr("boot").replace("1.0.0", appVersion()), PROMPT + "./init"].forEach(t => line($("boot"), t));
+try { if (window.Android) Android.checkUpdate(false); } catch (e) { }
 anim($("menuBtn"), PROMPT + tr("cmdMenu"));
 reloadServers();
 // если прошлый раз приложение упало, показываем текст падения в логе
