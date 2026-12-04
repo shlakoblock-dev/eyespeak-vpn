@@ -25,6 +25,8 @@ object EyeSearch {
 
     const val SUB_ID = "eyespeak"
     const val SUB_NAME = "eyespeak vpn"
+    // основной источник: список, который отдаёт speed.py; без кеша (случайный параметр)
+    private const val GIST_URL = "https://gist.githubusercontent.com/shlakoblock-dev/e16553d5c5c959f256cc9423d603e837/raw/sub.txt"
 
     private const val TCP_TIMEOUT_MS = 1500
     private const val MEASURE_TIMEOUT_MS = 4000L   // один конфиг не держит поиск дольше
@@ -72,7 +74,14 @@ object EyeSearch {
 
         cb.onLog("[....] Скачиваю источники...")
         cb.onProgress("fetch", 0, 0)
-        val texts = SOURCES.map { url -> async { fetch(url) } }.awaitAll()
+        val gist = fetch(GIST_URL + "?r=" + System.currentTimeMillis())
+        val texts = if (gist.isNotBlank()) {
+            cb.onLog("[....] Беру список из гиста")
+            listOf(gist)
+        } else {
+            cb.onLog("[WARN] Гист пуст или недоступен, иду по старым источникам")
+            SOURCES.map { url -> async { fetch(url) } }.awaitAll()
+        }
 
         val uniq = LinkedHashMap<String, String>()
         texts.sortedBy { it.length }.forEach { t ->
