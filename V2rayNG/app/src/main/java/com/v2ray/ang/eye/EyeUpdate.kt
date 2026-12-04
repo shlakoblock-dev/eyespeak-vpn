@@ -17,7 +17,7 @@ object EyeUpdate {
     private const val APK_NAME = "eyespeak-update.apk"
     private val NUM = Regex("""1\.(\d+)""")
 
-    data class Info(val latest: Int, val url: String)
+    data class Info(val latest: Int, val url: String, val notes: String)
 
     fun currentNum(): Int = NUM.find(BuildConfig.VERSION_NAME)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
@@ -36,9 +36,9 @@ object EyeUpdate {
         // только универсальная сборка Google Play: работает на всех архитектурах, без F-Droid
         val pick = apks.firstOrNull {
             val n = it.optString("name")
-            n.contains("universal") && !n.contains("fdroid")
+            n.startsWith("eyespeak-app") && n.endsWith(".apk")
         } ?: return null
-        Info(num, pick.getString("browser_download_url"))
+        Info(num, pick.getString("browser_download_url"), json.optString("body"))
     } catch (e: Exception) { null }
 
     /** Скачивает apk в кеш; onProgress получает процент 0..100. Возвращает файл или null. */
@@ -62,7 +62,11 @@ object EyeUpdate {
                 }
             }
         }
-        if (file.length() > 0) file else null
+        // проверка: размер совпал, и это zip (apk начинается с "PK"), иначе установщик выдаст «ошибка разбора»
+        val ok = file.length() > 0 &&
+            (total <= 0 || file.length() == total) &&
+            file.inputStream().use { s -> s.read() == 'P'.code && s.read() == 'K'.code }
+        if (ok) file else { file.delete(); null }
     } catch (e: Exception) { null }
 
     /** Открывает системный установщик. */

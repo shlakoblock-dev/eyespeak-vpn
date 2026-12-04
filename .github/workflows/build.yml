@@ -63,16 +63,19 @@ jobs:
             -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} \
             -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
 
-      - name: Find APK files
+      - name: Pack APK as eyespeak-app
         run: |
-          echo "Ищем APK файлы..."
-          find . -name "*.apk"
+          # берём универсальную сборку Google Play и даём понятное имя
+          APK=$(find V2rayNG/app/build/outputs -name "*universal*.apk" ! -name "*unsigned*" | head -1)
+          echo "Берём: $APK"
+          test -n "$APK"
+          cp "$APK" "eyespeak-app-1.${{ github.run_number }}.apk"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: eyespeak-vpn-apk
-          path: V2rayNG/app/build/outputs/**/*.apk
+          name: eyespeak-app
+          path: eyespeak-app-1.${{ github.run_number }}.apk
           if-no-files-found: error
 
       - name: Create Release
@@ -80,6 +83,7 @@ jobs:
         with:
           tag_name: eyespeak-app-1.${{ github.run_number }}
           name: "eyespeak-app-1.${{ github.run_number }}"
+          body_path: release-notes.md
           draft: false
           prerelease: false
-          files: V2rayNG/app/build/outputs/**/*.apk
+          files: eyespeak-app-1.${{ github.run_number }}.apk

@@ -831,14 +831,14 @@ function checkUpdateNow() {
   if (window.Android) Android.checkUpdate(true);
 }
 // коллбэк от Kotlin: latest = -1 если проверка не удалась
-function onUpdateInfo(latest, cur, url, manual) {
+function onUpdateInfo(latest, cur, url, manual, notes) {
   if (latest < 0) { if (manual) log("[FAIL] " + tr("updFail")); return; }
   if (latest <= cur) { if (manual) log("[ OK ] " + tr("updUpToDate") + " (1." + cur + ")"); return; }
   if (!manual && updOffered) return;   // «позже» — до перезахода не напоминаем
   updOffered = true;
   updUrl = url;
   $("updPhase").textContent = tr("updAvail") + " 1." + latest + " (" + tr("updCur") + " 1." + cur + ")";
-  $("updLog").textContent = "";
+  $("updLog").textContent = notes ? notes + "\n" : "";
   $("updBarFill").style.width = "0%";
   $("updNow").textContent = cmd(tr("updNow"));
   $("updLater").textContent = cmd(tr("updLater"));

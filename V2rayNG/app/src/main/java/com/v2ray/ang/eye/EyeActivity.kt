@@ -161,7 +161,7 @@ class EyeActivity : ComponentActivity() {
                 val cur = EyeUpdate.currentNum()
                 val info = EyeUpdate.latest()
                 if (info == null) js("onUpdateInfo(-1, $cur, ${q("")}, $manual)")
-                else js("onUpdateInfo(${info.latest}, $cur, ${q(info.url)}, $manual)")
+                else js("onUpdateInfo(${info.latest}, $cur, ${q(info.url)}, $manual, ${q(info.notes)})")
             }
         }
 
