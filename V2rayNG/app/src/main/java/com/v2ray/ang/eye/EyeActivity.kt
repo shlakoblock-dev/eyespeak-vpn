@@ -140,11 +140,13 @@ class EyeActivity : ComponentActivity() {
             p.waitFor()
             // системный шум GPU выкидываем, оставляем последние 100 строк приложения
             // трассировки стека (окhttp и т.п.) выкидываем, иначе они вытесняют строки запуска туннеля
-            txt.lines().filter {
+            val core = EyeCoreLog.dump().takeLast(100)
+            val app = txt.lines().filter {
                 it.isNotBlank() && !it.contains("GPUAUX") && !it.startsWith("--------- beginning") &&
                     !it.contains("\tat ") && !it.contains("... ")
-            }
-                .takeLast(100).joinToString("\n").ifBlank { "(лог пуст)" }
+            }.takeLast(100)
+            // сначала строки ядра Xray (там причина падения), потом логкэт приложения
+            (core.map { "[ядро] $it" } + app).joinToString("\n").ifBlank { "(лог пуст)" }
         } catch (e: Exception) { "[FAIL] logcat: ${e.message}" }
 
         /** Копирует текст в буфер обмена телефона. */
