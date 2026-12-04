@@ -36,17 +36,12 @@ object EyeSearch {
     private const val TIME_LIMIT_MS = 120_000L
     private const val TEST_URL = "https://www.gstatic.com/generate_204"
 
-    // мёртвые источники из speed.py (404) выкинуты
+    // резервные источники: только те, что дали живые серверы в анализе speed.py
     private val SOURCES = listOf(
-        "https://raw.githubusercontent.com/PizdukVPN/PizdukVPN/main/vless.txt",
-        "https://raw.githubusercontent.com/AetrisVPN/AetrisVPN-black-list/main/vless.txt",
-        "https://raw.githubusercontent.com/HavenVPN/HavenVPN/main/vless.txt",
-        "https://raw.githubusercontent.com/korol-vpn/korol/main/vless.txt",
-        "https://raw.githubusercontent.com/Buffetbarko/whitelist/main/xray.txt",
-        "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/splitted/vmess.txt",
-        "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/splitted/vless.txt",
-        "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/splitted/trojan.txt",
-        "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/splitted/shadowsocks.txt"
+        "https://raw.githubusercontent.com/PizdukMod/PizdukVPN/refs/heads/main/sub",
+        "https://raw.githubusercontent.com/s0ulcoil/HavenVPN/refs/heads/main/Haven",
+        "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/server.txt",
+        "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"
     )
 
     private val BLACKLIST = listOf(
@@ -72,22 +67,9 @@ object EyeSearch {
             return@withContext 0
         }
 
-        cb.onLog("[....] Скачиваю источники...")
+        cb.onLog("[....] Скачиваю список из гиста...")
         cb.onProgress("fetch", 0, 0)
         val gist = fetch(GIST_URL + "?r=" + System.currentTimeMillis())
-        val texts = if (gist.isNotBlank()) {
-            cb.onLog("[....] Беру список из гиста")
-            listOf(gist)
-        } else {
-            cb.onLog("[WARN] Гист пуст или недоступен, иду по старым источникам")
-            SOURCES.map { url -> async { fetch(url) } }.awaitAll()
-        }
-
-        val uniq = LinkedHashMap<String, String>()
-        texts.sortedBy { it.length }.forEach { t ->
-            extract(t).forEach { c -> uniq.putIfAbsent(key(c), c) }
-        }
-        cb.onLog("[....] Уникальных конфигов: ${uniq.size}")
 
         // старую выдачу поиска убираем, новый список пишем с нуля
         try {
@@ -97,38 +79,64 @@ object EyeSearch {
             cb.onLog("[WARN] очистка подписки: ${e.message}")
         }
 
-        cb.onProgress("tcp", 0, uniq.size)
-        val alive = uniq.values.chunked(100).flatMap { chunk ->
-            chunk.map { c -> async { if (portOpen(c)) c else null } }.awaitAll().filterNotNull()
-        }
-        cb.onLog("[....] Порт открыт: ${alive.size}/${uniq.size}")
-
+        val seen = HashSet<String>()
         var found = 0
-        var i = 0
         var measured = 0
-        while (i < alive.size && found < NEED && System.currentTimeMillis() - start < TIME_LIMIT_MS) {
-            val batch = alive.subList(i, minOf(i + BATCH, alive.size))
-            i += BATCH
-            cb.onProgress("ping", found, alive.size)
 
-            // импорт по одному (он трогает общий storage), замер — параллельно
-            val guids = batch.mapNotNull { addProfile(it, cb) }
-            val results = guids.map { guid -> async { guid to measureSafe(context, guid) } }.awaitAll()
-            measured += results.size
-
-            for ((guid, ms) in results) {
-                if (found < NEED && ms in 1..MAX_PING_MS) {
-                    MmkvManager.encodeServerTestDelayMillis(guid, ms)
-                    val name = renameProfile(guid)
-                    cb.onFound(guid, name, ms)
-                    found++
-                } else {
-                    try { MmkvManager.removeServer(guid) } catch (_: Throwable) { }
+        // один проход: берём конфиги из текстов, пропускаем уже проверенные, пингуем, пока не наберём NEED
+        suspend fun pass(texts: List<String>) {
+            val uniq = LinkedHashMap<String, String>()
+            texts.sortedBy { it.length }.forEach { t ->
+                extract(t).forEach { c ->
+                    val k = key(c)
+                    if (seen.add(k)) uniq[k] = c
                 }
             }
-            cb.onLog("[PING] проверено: $measured, живых: $found")
-            cb.onLog("[XRAY] " + XrayMeasure.status(context))
+            cb.onLog("[....] Новых конфигов: ${uniq.size}")
+
+            cb.onProgress("tcp", 0, uniq.size)
+            val alive = uniq.values.chunked(100).flatMap { chunk ->
+                chunk.map { c -> async { if (portOpen(c)) c else null } }.awaitAll().filterNotNull()
+            }
+            cb.onLog("[....] Порт открыт: ${alive.size}/${uniq.size}")
+
+            var i = 0
+            while (i < alive.size && found < NEED && System.currentTimeMillis() - start < TIME_LIMIT_MS) {
+                val batch = alive.subList(i, minOf(i + BATCH, alive.size))
+                i += BATCH
+                cb.onProgress("ping", found, alive.size)
+
+                // импорт по одному (он трогает общий storage), замер — параллельно
+                val guids = batch.mapNotNull { addProfile(it, cb) }
+                val results = guids.map { guid -> async { guid to measureSafe(context, guid) } }.awaitAll()
+                measured += results.size
+
+                for ((guid, ms) in results) {
+                    if (found < NEED && ms in 1..MAX_PING_MS) {
+                        MmkvManager.encodeServerTestDelayMillis(guid, ms)
+                        val name = renameProfile(guid)
+                        cb.onFound(guid, name, ms)
+                        found++
+                    } else {
+                        try { MmkvManager.removeServer(guid) } catch (_: Throwable) { }
+                    }
+                }
+                cb.onLog("[PING] проверено: $measured, живых: $found")
+                cb.onLog("[XRAY] " + XrayMeasure.status(context))
+            }
         }
+
+        if (gist.isNotBlank()) {
+            pass(listOf(gist))
+        } else {
+            cb.onLog("[WARN] Гист пуст или недоступен")
+        }
+
+        if (found < NEED && System.currentTimeMillis() - start < TIME_LIMIT_MS) {
+            cb.onLog("[WARN] В гисте живых $found из $NEED, проверяю резервные ссылки")
+            pass(SOURCES.map { url -> async { fetch(url) } }.awaitAll())
+        }
+
         cb.onLog(if (found > 0) "[ OK ] Найдено: $found" else "[WARN] Живых не нашлось")
         found
     }
