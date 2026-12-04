@@ -29,6 +29,7 @@ class EyeActivity : ComponentActivity() {
 
     private lateinit var web: WebView
     private var pingJob: kotlinx.coroutines.Job? = null
+    private var searchJob: kotlinx.coroutines.Job? = null
     @Volatile private var searching = false
 
     private val vpnLauncher = registerForActivityResult(
@@ -40,6 +41,16 @@ class EyeActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // падение пишем в файл, чтобы при следующем открытии оно показалось в логе приложения
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                java.io.File(filesDir, CRASH_FILE).writeText(sw.toString().take(3000))
+            } catch (_: Throwable) { }
+            prevHandler?.uncaughtException(t, e)
+        }
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -63,8 +74,32 @@ class EyeActivity : ComponentActivity() {
         }
     }
 
+    /** После обновления подписки выбранный сервер мог быть удалён: берём самый быстрый из списка. */
+    private fun ensureSelected() {
+        val list = MmkvManager.decodeServerList(EyeSearch.SUB_ID)
+        val cur = MmkvManager.getSelectServer()
+        if (cur != null && cur in list) return
+        val best = list.minByOrNull { g ->
+            MmkvManager.decodeServerAffiliationInfo(g)?.testDelayMillis?.takeIf { it > 0 } ?: Long.MAX_VALUE
+        }
+        if (best != null) MmkvManager.setSelectServer(best)
+    }
+
+    override fun onBackPressed() {
+        // во время поиска «назад» останавливает его и закрывает экран
+        if (searching) searchJob?.cancel()
+        super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        searchJob?.cancel()
+        pingJob?.cancel()
+        super.onDestroy()
+    }
+
     private fun startTunnel() {
         ensureCore()
+        ensureSelected()
         val guid = MmkvManager.getSelectServer()
         LauncherManager.startService(this, guid)
         EyeMonitor.start(this)
@@ -74,6 +109,9 @@ class EyeActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun connect() {
+            // включение впн важнее фоновых задач: останавливаем пинг и поиск
+            stopSearch()
+            stopPing()
             val intent = VpnService.prepare(this@EyeActivity)
             if (intent == null) startTunnel()
             else runOnUiThread { vpnLauncher.launch(intent) }
@@ -87,6 +125,13 @@ class EyeActivity : ComponentActivity() {
                 true
             }
         } catch (e: Exception) { false }
+
+        /** Текст последнего падения (и удаляем файл, чтобы показать один раз). */
+        @JavascriptInterface
+        fun lastCrash(): String = try {
+            val f = java.io.File(filesDir, CRASH_FILE)
+            if (f.exists()) f.readText().also { f.delete() } else ""
+        } catch (e: Exception) { "" }
 
         @JavascriptInterface
         fun disconnect() {
@@ -134,7 +179,7 @@ class EyeActivity : ComponentActivity() {
         fun searchServers() {
             if (searching) return
             searching = true
-            lifecycleScope.launch(Dispatchers.IO) {
+            searchJob = lifecycleScope.launch(Dispatchers.IO) {
                 var found = 0
                 try {
                     found = EyeSearch.run(this@EyeActivity, object : EyeSearch.Callback {
@@ -145,14 +190,25 @@ class EyeActivity : ComponentActivity() {
                             js("onSearchServerFound(${q(guid)}, ${q(name)}, $pingMs)")
                         }
                     })
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    js("onSearchLog(${q("[WARN] поиск остановлен")})")
+                    found = MmkvManager.decodeServerList(EyeSearch.SUB_ID).size
                 } catch (e: Throwable) {
                     js("onSearchLog(${q("[FAIL] " + (e.message ?: e.javaClass.simpleName))})")
                 } finally {
                     searching = false
+                    searchJob = null
+                    ensureSelected()
                     js("reloadServers()")
                     js("onSearchDone(${found > 0})")
                 }
             }
+        }
+
+        /** Останавливает поиск серверов; уже найденные остаются в списке. */
+        @JavascriptInterface
+        fun stopSearch() {
+            searchJob?.cancel()
         }
 
         @JavascriptInterface
@@ -202,5 +258,6 @@ class EyeActivity : ComponentActivity() {
 
     companion object {
         private const val TEST = "https://www.gstatic.com/generate_204"
+        private const val CRASH_FILE = "eye_crash.txt"
     }
 }

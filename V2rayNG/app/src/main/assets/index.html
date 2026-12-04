@@ -98,7 +98,7 @@ const I18N = {
     phaseFetch: "скачиваю источники...", phaseParse: "извлекаю конфиги...",
     phaseTcp: "проверяю порты...", phasePing: "замеряю пинг...",
     found: "найдено серверов: ", done: "готово!", noAliveShort: "живых не нашлось",
-    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", stopSearch: "> остановить поиск", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
@@ -118,7 +118,7 @@ const I18N = {
     phaseFetch: "downloading sources...", phaseParse: "extracting configs...",
     phaseTcp: "checking ports...", phasePing: "measuring ping...",
     found: "servers found: ", done: "done!", noAliveShort: "nothing alive",
-    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", stopSearch: "> stop search", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
@@ -471,6 +471,13 @@ function backgroundSearch() {
   $("searchOverlay").classList.remove("active");
   $("art").classList.remove("searching");
   log("[INFO] " + tr("bgStarted"));
+  if (menuOpen) buildMenu();
+}
+
+// остановить поиск (из меню); найденное остаётся в списке
+function stopSearch() {
+  if (!searchRunning) return;
+  if (window.Android) Android.stopSearch(); // лог и обновление меню придут из onSearchDone
 }
 
 function hideSearchOverlay() {
@@ -596,6 +603,7 @@ function searchServers() {
   if (searchRunning) { log("[INFO] " + tr("searchBusy")); return; }
   if (!startJob("search", "[SRCH] " + tr("searching"))) return;
   showSearchOverlay();
+  if (menuOpen) buildMenu();
   if (window.Android) Android.searchServers();
   else {
     // демо без Android
@@ -651,6 +659,7 @@ function menuItems() {
     ["> " + tr("cmdUpdate"), searchServers],     // нативный поиск
     ["> " + tr("cmdPing"), pingAll]
   ];
+  if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);
   items.push(
     ["> " + tr("cmdClear"),  () => { $("log").textContent = ""; }],
@@ -705,6 +714,11 @@ $("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
 [tr("boot"), PROMPT + "./init"].forEach(t => line($("boot"), t));
 anim($("menuBtn"), PROMPT + tr("cmdMenu"));
 reloadServers();
+// если прошлый раз приложение упало, показываем текст падения в логе
+try {
+  const crash = window.Android && Android.lastCrash ? Android.lastCrash() : "";
+  if (crash) { log("[CRASH] прошлое падение:"); crash.split("\n").slice(0, 12).forEach(l => log(l)); }
+} catch (e) { }
 
 // ───────── тик: курсор, разделители, граф, глюки ─────────────────────────
 function put(el, text) { if (!busy.has(el) && el.textContent !== text) el.textContent = text; }
