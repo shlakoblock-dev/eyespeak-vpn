@@ -44,9 +44,17 @@ object XrayMeasure {
             val res = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
             if (!res.status) { lastError = "config"; return -1L }
             val json = JSONObject(res.content)
-            val inbounds = json.optJSONArray("inbounds") ?: return -1L
-            if (inbounds.length() == 0) { lastError = "no inbound"; return -1L }
-            inbounds.getJSONObject(0).put("port", port)
+            // в speedtest-конфиге инбаундов нет (их вычищает postProcessForSpeedtest), добавляем свой SOCKS
+            val inbounds = json.optJSONArray("inbounds") ?: org.json.JSONArray().also { json.put("inbounds", it) }
+            if (inbounds.length() == 0) {
+                inbounds.put(JSONObject()
+                    .put("listen", "127.0.0.1")
+                    .put("port", port)
+                    .put("protocol", "socks")
+                    .put("settings", JSONObject().put("udp", false)))
+            } else {
+                inbounds.getJSONObject(0).put("port", port)
+            }
             cfgFile.writeText(json.toString())
 
             proc = ProcessBuilder(bin.absolutePath, "run", "-c", cfgFile.absolutePath)
