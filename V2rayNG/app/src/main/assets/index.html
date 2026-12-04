@@ -119,7 +119,7 @@ const I18N = {
     phaseFetch: "скачиваю источники...", phaseParse: "извлекаю конфиги...",
     phaseTcp: "проверяю порты...", phasePing: "замеряю пинг...",
     found: "найдено серверов: ", done: "готово!", noAliveShort: "живых не нашлось",
-    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", stopSearch: "> остановить поиск", cmdLog: "> лог впн", logCopy: "> копировать", logClose: "> закрыть", logCopied: "лог скопирован в буфер", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", stopSearch: "./остановить_поиск", cmdLog: "./лог_впн", logCopy: "./копировать", logClose: "./закрыть", logCopied: "лог скопирован в буфер", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
@@ -139,7 +139,7 @@ const I18N = {
     phaseFetch: "downloading sources...", phaseParse: "extracting configs...",
     phaseTcp: "checking ports...", phasePing: "measuring ping...",
     found: "servers found: ", done: "done!", noAliveShort: "nothing alive",
-    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", stopSearch: "> stop search", cmdLog: "> vpn log", logCopy: "> copy", logClose: "> close", logCopied: "log copied to clipboard", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", stopSearch: "./stop_search", cmdLog: "./vpn_log", logCopy: "./copy", logClose: "./close", logCopied: "log copied to clipboard", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
@@ -497,8 +497,8 @@ function backgroundSearch() {
 
 // лог v2rayNG: последние 100 строк, выделяемый текст, кнопка копирования
 function showLog() {
-  $("logCopy").textContent = tr("logCopy");
-  $("logClose").textContent = tr("logClose");
+  $("logCopy").textContent = cmd(tr("logCopy"));
+  $("logClose").textContent = cmd(tr("logClose"));
   $("logText").textContent = window.Android ? Android.getLog() : "(нет моста Android)";
   $("logOverlay").classList.add("active");
 }
@@ -531,7 +531,7 @@ function onSearchLog(line) {
 
 function onSearchProgress(phase, found, total) {
   searchFoundCount = found;
-  if (found >= 3) { $("searchBg").textContent = tr("bgBtn"); $("searchBg").style.display = "inline-block"; }
+  if (found >= 3) { $("searchBg").textContent = cmd(tr("bgBtn")); $("searchBg").style.display = "inline-block"; }
   if (total > 0) searchTotal = total;
 
   const phaseNames = {
@@ -690,11 +690,15 @@ function onRemoved(count) {
 }
 
 // ───────── меню (без admin) ───────────────────────────────────────────────
+// все кнопки выглядят как команды: ./название (убираем старые "> " и "./", ставим один "./")
+function cmd(s) { return "./" + String(s).replace(/^(>\s*|\.\/)/, ""); }
+function appVersion() { try { return Android.version(); } catch (e) { return "1.0"; } }
+
 function menuItems() {
   const items = [
     ["> " + tr("cmdUpdate"), searchServers],     // нативный поиск
     ["> " + tr("cmdPing"), pingAll],
-    [tr("cmdLog"), showLog]
+    [tr("cmdLog"), showLog]   // лог
   ];
   if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);
@@ -708,8 +712,9 @@ function menuItems() {
 function buildMenu() {
   const run = ++menuRun, box = $("menu"), items = menuItems();
   while (box.children.length > items.length) box.lastChild.remove();
-  items.forEach(([text, action], i) => setTimeout(() => {
+  items.forEach(([raw, action], i) => setTimeout(() => {
     if (run !== menuRun) return;
+    const text = cmd(raw);
     const el = box.children[i];
     if (!el) { line(box, text, action); return; }
     el.onclick = () => press(el, action);
@@ -748,7 +753,7 @@ $("art").onclick = () => {
 };
 $("connect").onclick = () => press($("connect"), () => { since = Date.now(); toggleConnect(); });
 $("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
-[tr("boot"), PROMPT + "./init"].forEach(t => line($("boot"), t));
+[tr("boot").replace("1.0.0", appVersion()), PROMPT + "./init"].forEach(t => line($("boot"), t));
 anim($("menuBtn"), PROMPT + tr("cmdMenu"));
 reloadServers();
 // если прошлый раз приложение упало, показываем текст падения в логе

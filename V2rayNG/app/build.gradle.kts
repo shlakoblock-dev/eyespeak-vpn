@@ -18,7 +18,7 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 763
-        versionName = "2.4.3"
+        versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {

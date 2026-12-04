@@ -29,9 +29,9 @@ object EyeSearch {
     // основной источник: список, который отдаёт speed.py; без кеша (случайный параметр)
     private const val GIST_URL = "https://gist.githubusercontent.com/shlakoblock-dev/e16553d5c5c959f256cc9423d603e837/raw/sub.txt"
 
-    private const val TCP_TIMEOUT_MS = 1500
+    private const val TCP_TIMEOUT_MS = 2500
     private const val MEASURE_TIMEOUT_MS = 4000L   // один конфиг не держит поиск дольше
-    private const val MAX_PING_MS = 2000L
+    private const val MAX_PING_MS = 2500L
     private const val BATCH = 20
     private const val NEED = 35
     private const val TIME_LIMIT_MS = 120_000L
@@ -190,7 +190,13 @@ object EyeSearch {
                 PROTO_RE.findAll(dec).forEach { out.add(it.value.trim()) }
             } catch (_: Exception) { }
         }
-        return out.filter { c -> BLACKLIST.none { hostOf(c).contains(it) } }
+        return out.filter { c -> BLACKLIST.none { hostOf(c).contains(it) } && !isFake(c) }
+    }
+
+    /** Заглушки-рекламы из подписок: «Channel : @...», ссылки на телеграм-каналы в названии. */
+    private fun isFake(c: String): Boolean {
+        val remark = c.substringAfter("#", "").lowercase()
+        return remark.contains("@") || remark.contains("channel") || remark.contains("t.me") || remark.contains("join")
     }
 
     private fun hostOf(c: String): String {

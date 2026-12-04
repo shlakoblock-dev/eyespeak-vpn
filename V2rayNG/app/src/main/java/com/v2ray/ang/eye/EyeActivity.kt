@@ -120,20 +120,26 @@ class EyeActivity : ComponentActivity() {
         /** Туннель поднят, если отвечает локальный HTTP-порт Xray. Вызывается из фонового потока WebView. */
         @JavascriptInterface
         fun isRunning(): Boolean = try {
-            java.net.Socket().use { s ->
-                s.connect(java.net.InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort()), 300)
-                true
-            }
+            // свой сервис, а не порт: чужой впн на том же порту больше не считается нашим
+            com.v2ray.ang.core.CoreServiceManager.isRunning()
         } catch (e: Exception) { false }
+
+        /** Версия сборки (versionName: у релиза это номер запуска CI). */
+        @JavascriptInterface
+        fun version(): String = try {
+            com.v2ray.ang.BuildConfig.VERSION_NAME
+        } catch (e: Throwable) { "1.0" }
 
         /** Последние 100 строк логкэта нашего процесса (свои логи читаются без разрешений). */
         @JavascriptInterface
         fun getLog(): String = try {
             val pid = android.os.Process.myPid()
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "100", "--pid=$pid"))
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "2000", "--pid=$pid"))
             val txt = p.inputStream.bufferedReader().use { it.readText() }
             p.waitFor()
-            txt.trim().ifBlank { "(лог пуст)" }
+            // системный шум GPU выкидываем, оставляем последние 100 строк приложения
+            txt.lines().filter { it.isNotBlank() && !it.contains("GPUAUX") && !it.startsWith("--------- beginning") }
+                .takeLast(100).joinToString("\n").ifBlank { "(лог пуст)" }
         } catch (e: Exception) { "[FAIL] logcat: ${e.message}" }
 
         /** Копирует текст в буфер обмена телефона. */
