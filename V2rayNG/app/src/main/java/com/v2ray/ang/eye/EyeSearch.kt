@@ -10,6 +10,7 @@ import com.v2ray.ang.handler.MmkvManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetSocketAddress
@@ -102,6 +103,7 @@ object EyeSearch {
 
             var i = 0
             while (i < alive.size && found < NEED && System.currentTimeMillis() - start < TIME_LIMIT_MS) {
+                ensureActive() // отмена (впн, кнопка стоп, назад) сразу останавливает цикл
                 val batch = alive.subList(i, minOf(i + BATCH, alive.size))
                 i += BATCH
                 cb.onProgress("ping", found, alive.size)

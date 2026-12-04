@@ -44,6 +44,20 @@
   #art.searching { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.6; } }
   #searchBg { margin-top: 12px; padding: 8px 10px; border: 1px solid #fff; display: none; cursor: pointer; }
+
+  /* ── LOG OVERLAY (лог v2rayNG, выделяемый текст) ── */
+  #logOverlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.96);
+    z-index: 101; padding: 40px 12px 12px; flex-direction: column;
+  }
+  #logOverlay.active { display: flex; }
+  #logText {
+    flex: 1; overflow: auto; font-size: 11px; line-height: 1.4; color: #ccc;
+    white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text;
+    border: 1px solid #333; padding: 6px; margin: 8px 0;
+  }
+  #logOverlay .btns { display: flex; gap: 20px; color: #fff; font-size: 15px; }
+  #logOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; }
 </style>
 </head>
 <body>
@@ -56,6 +70,13 @@
   <div id="searchLog"></div>
   <div id="searchFound"></div>
   <div id="searchBg"></div>
+</div>
+
+<!-- LOG OVERLAY -->
+<div id="logOverlay">
+  <div id="searchTitle">root@eyespeak:~# ./vpn_log</div>
+  <pre id="logText"></pre>
+  <div class="btns"><span id="logCopy">copy</span><span id="logClose">close</span></div>
 </div>
 
 <div id="boot"></div>
@@ -98,7 +119,7 @@ const I18N = {
     phaseFetch: "скачиваю источники...", phaseParse: "извлекаю конфиги...",
     phaseTcp: "проверяю порты...", phasePing: "замеряю пинг...",
     found: "найдено серверов: ", done: "готово!", noAliveShort: "живых не нашлось",
-    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", stopSearch: "> остановить поиск", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", stopSearch: "> остановить поиск", cmdLog: "> лог впн", logCopy: "> копировать", logClose: "> закрыть", logCopied: "лог скопирован в буфер", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
@@ -118,7 +139,7 @@ const I18N = {
     phaseFetch: "downloading sources...", phaseParse: "extracting configs...",
     phaseTcp: "checking ports...", phasePing: "measuring ping...",
     found: "servers found: ", done: "done!", noAliveShort: "nothing alive",
-    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", stopSearch: "> stop search", boot: "eyespeak os v1.0.0 (tty1)",
+    back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", stopSearch: "> stop search", cmdLog: "> vpn log", logCopy: "> copy", logClose: "> close", logCopied: "log copied to clipboard", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
@@ -474,6 +495,21 @@ function backgroundSearch() {
   if (menuOpen) buildMenu();
 }
 
+// лог v2rayNG: последние 100 строк, выделяемый текст, кнопка копирования
+function showLog() {
+  $("logCopy").textContent = tr("logCopy");
+  $("logClose").textContent = tr("logClose");
+  $("logText").textContent = window.Android ? Android.getLog() : "(нет моста Android)";
+  $("logOverlay").classList.add("active");
+}
+function copyLog() {
+  const t = $("logText").textContent;
+  if (window.Android) Android.copy(t);
+  log("[ OK ] " + tr("logCopied"));
+}
+$("logCopy").onclick = copyLog;
+$("logClose").onclick = () => $("logOverlay").classList.remove("active");
+
 // остановить поиск (из меню); найденное остаётся в списке
 function stopSearch() {
   if (!searchRunning) return;
@@ -657,7 +693,8 @@ function onRemoved(count) {
 function menuItems() {
   const items = [
     ["> " + tr("cmdUpdate"), searchServers],     // нативный поиск
-    ["> " + tr("cmdPing"), pingAll]
+    ["> " + tr("cmdPing"), pingAll],
+    [tr("cmdLog"), showLog]
   ];
   if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);

@@ -126,6 +126,23 @@ class EyeActivity : ComponentActivity() {
             }
         } catch (e: Exception) { false }
 
+        /** Последние 100 строк логкэта нашего процесса (свои логи читаются без разрешений). */
+        @JavascriptInterface
+        fun getLog(): String = try {
+            val pid = android.os.Process.myPid()
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "100", "--pid=$pid"))
+            val txt = p.inputStream.bufferedReader().use { it.readText() }
+            p.waitFor()
+            txt.trim().ifBlank { "(лог пуст)" }
+        } catch (e: Exception) { "[FAIL] logcat: ${e.message}" }
+
+        /** Копирует текст в буфер обмена телефона. */
+        @JavascriptInterface
+        fun copy(text: String) {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("eyespeak log", text))
+        }
+
         /** Текст последнего падения (и удаляем файл, чтобы показать один раз). */
         @JavascriptInterface
         fun lastCrash(): String = try {
