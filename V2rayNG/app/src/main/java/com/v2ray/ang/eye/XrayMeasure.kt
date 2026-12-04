@@ -24,6 +24,12 @@ object XrayMeasure {
     private const val START_WAIT_MS = 3000L
     private const val TIMEOUT_MS = 4000
     private val nextPort = AtomicInteger(0)
+    @Volatile private var lastError = "-"
+    @Volatile private var lastOk = "-"
+
+    /** Строка для оверлея: есть ли бинарник, последний успех и последняя ошибка. */
+    fun status(context: Context): String =
+        "bin=" + (if (available(context)) "yes" else "no") + " ok=" + lastOk + " err=" + lastError
 
     fun available(context: Context): Boolean =
         File(context.applicationInfo.nativeLibraryDir, "libxray.so").canExecute()
@@ -36,10 +42,10 @@ object XrayMeasure {
         var proc: Process? = null
         return try {
             val res = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
-            if (!res.status) return -1L
+            if (!res.status) { lastError = "config"; return -1L }
             val json = JSONObject(res.content)
             val inbounds = json.optJSONArray("inbounds") ?: return -1L
-            if (inbounds.length() == 0) return -1L
+            if (inbounds.length() == 0) { lastError = "no inbound"; return -1L }
             inbounds.getJSONObject(0).put("port", port)
             cfgFile.writeText(json.toString())
 
@@ -49,7 +55,10 @@ object XrayMeasure {
             // дождаться, пока SOCKS поднимется
             val until = System.currentTimeMillis() + START_WAIT_MS
             while (!portOpen(port)) {
-                if (System.currentTimeMillis() > until || !proc.isAlive) return -1L
+                if (System.currentTimeMillis() > until || !proc.isAlive) {
+                    lastError = "no socks: " + (if (proc.isAlive) "timeout" else "exit " + proc.exitValue())
+                    return -1L
+                }
                 Thread.sleep(100)
             }
             val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
@@ -60,8 +69,15 @@ object XrayMeasure {
             conn.instanceFollowRedirects = false
             val code = conn.responseCode
             conn.disconnect()
-            if (code == 204 || code == 200) System.currentTimeMillis() - t0 else -1L
+            if (code == 204 || code == 200) {
+                lastOk = "yes"
+                System.currentTimeMillis() - t0
+            } else {
+                lastError = "http " + code
+                -1L
+            }
         } catch (e: Exception) {
+            lastError = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(80)
             LogUtil.e(AppConfig.TAG, "eye xray measure failed: ${e.message}", e)
             -1L
         } finally {

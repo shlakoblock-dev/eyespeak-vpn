@@ -118,6 +118,7 @@ object EyeSearch {
                 }
             }
             cb.onLog("[PING] проверено: $measured, живых: $found")
+            cb.onLog("[XRAY] " + XrayMeasure.status(context))
         }
         cb.onLog(if (found > 0) "[ OK ] Найдено: $found" else "[WARN] Живых не нашлось")
         found
