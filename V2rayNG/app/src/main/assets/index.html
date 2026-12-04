@@ -17,7 +17,7 @@
   #searchOverlay {
     display: none;
     position: fixed; inset: 0; background: rgba(0,0,0,0.92);
-    z-index: 100; padding: 40px 16px 16px; overflow-y: auto;
+    z-index: 100; padding: 40px 16px 110px; overflow-y: auto;
     flex-direction: column;
   }
   #searchOverlay.active { display: flex; }
@@ -43,7 +43,9 @@
   /* eye pulse while searching */
   #art.searching { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.6; } }
-  #searchBtns { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-bottom: 96px; }
+  /* кнопки поиска: одна — во всю ширину, две видимые — пополам */
+  #searchBtns { display: flex; gap: 12px; margin-top: 24px; }
+  #searchBtns > * { flex: 1 1 0; text-align: center; }
   #searchBg, #searchStop { padding: 8px 10px; border: 1px solid #fff; display: none; cursor: pointer; color: #fff; }
 
   /* ── ASK / UPDATE OVERLAYS ── */
@@ -62,7 +64,7 @@
   /* ── LOG OVERLAY (лог v2rayNG, выделяемый текст) ── */
   #logOverlay {
     display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.96);
-    z-index: 101; padding: 40px 12px 12px; flex-direction: column;
+    z-index: 101; padding: 40px 12px 110px; flex-direction: column;
   }
   #logOverlay.active { display: flex; }
   #logText {

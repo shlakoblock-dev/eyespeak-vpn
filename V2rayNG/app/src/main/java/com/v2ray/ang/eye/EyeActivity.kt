@@ -139,7 +139,11 @@ class EyeActivity : ComponentActivity() {
             val txt = p.inputStream.bufferedReader().use { it.readText() }
             p.waitFor()
             // системный шум GPU выкидываем, оставляем последние 100 строк приложения
-            txt.lines().filter { it.isNotBlank() && !it.contains("GPUAUX") && !it.startsWith("--------- beginning") }
+            // трассировки стека (окhttp и т.п.) выкидываем, иначе они вытесняют строки запуска туннеля
+            txt.lines().filter {
+                it.isNotBlank() && !it.contains("GPUAUX") && !it.startsWith("--------- beginning") &&
+                    !it.contains("\tat ") && !it.contains("... ")
+            }
                 .takeLast(100).joinToString("\n").ifBlank { "(лог пуст)" }
         } catch (e: Exception) { "[FAIL] logcat: ${e.message}" }
 
