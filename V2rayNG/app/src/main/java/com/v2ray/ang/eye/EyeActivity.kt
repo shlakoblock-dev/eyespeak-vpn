@@ -135,16 +135,20 @@ class EyeActivity : ComponentActivity() {
         @JavascriptInterface
         fun getLog(): String = try {
             val pid = android.os.Process.myPid()
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "2000", "--pid=$pid"))
+            // без -t: берём весь буфер логкэта, иначе строки запуска вытесняются новыми
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "--pid=$pid"))
             val txt = p.inputStream.bufferedReader().use { it.readText() }
             p.waitFor()
             // системный шум GPU выкидываем, оставляем последние 100 строк приложения
             // трассировки стека (окhttp и т.п.) выкидываем, иначе они вытесняют строки запуска туннеля
-            val core = EyeCoreLog.dump().takeLast(100)
+            val core = EyeCoreLog.dump()
+            // только строки самого впн: запуск ядра, туннель, ошибки подключения и пинга; системный шум выкидываем
+            val vpnKeys = listOf("StartCore", "CoreCallback", "eye ", "ECONNREFUSED", "Failed", "tunnel", "Tun", "hev", "VPN", "vpn")
             val app = txt.lines().filter {
-                it.isNotBlank() && !it.contains("GPUAUX") && !it.startsWith("--------- beginning") &&
+                it.isNotBlank() && vpnKeys.any { k -> it.contains(k) } &&
+                    !it.contains("GPUAUX") && !it.startsWith("--------- beginning") &&
                     !it.contains("\tat ") && !it.contains("... ")
-            }.takeLast(100)
+            }
             // сначала строки ядра Xray (там причина падения), потом логкэт приложения
             (core.map { "[ядро] $it" } + app).joinToString("\n").ifBlank { "(лог пуст)" }
         } catch (e: Exception) { "[FAIL] logcat: ${e.message}" }
