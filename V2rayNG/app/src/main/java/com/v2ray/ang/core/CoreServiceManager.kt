@@ -190,6 +190,7 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        com.v2ray.ang.eye.EyeCoreLog.add(-1, "stopCoreLoop: " + Throwable().stackTrace.take(6).joinToString(" | ") { it.toString() })
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 
