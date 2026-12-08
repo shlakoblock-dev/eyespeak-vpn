@@ -12,7 +12,7 @@ import java.io.File
  */
 object EyeGeo {
 
-    private val FILES = listOf("geosite.dat", "geoip.dat")
+    private val FILES = listOf("geosite.dat", "geoip.dat", "geoip-only-cn-private.dat")
 
     fun copyFromAssets(context: Context) {
         val dir = File(Utils.userAssetPath(context))
