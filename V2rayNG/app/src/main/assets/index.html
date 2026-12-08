@@ -519,7 +519,8 @@ function showSearchOverlay() {
   $("searchFound").textContent = "";
   $("searchPhase").textContent = tr("phaseInit");
   $("searchBarFill").style.width = "0%";
-  $("searchBg").style.display = "none";
+  $("searchBg").textContent = cmd(tr("bgBtn"));
+  $("searchBg").style.display = "inline-block";
   $("searchStop").textContent = cmd(tr("stopSearch"));
   $("searchStop").style.display = "inline-block";
   $("searchOverlay").classList.add("active");
@@ -650,6 +651,8 @@ function onVpnState(running) {
   if (running && state === "off" && Date.now() - since > 5000) { state = "wait"; since = Date.now(); render(); }
   if (!running && state !== "off" && Date.now() - since > 8000) {
     state = "off"; ping = null; log("[INFO] " + tr("tunnelStopped")); render();
+    // туннель погас сам: снимаем службу впн (уберётся значок) и показываем уведомление
+    if (window.Android) { try { Android.disconnect(); Android.notifyDown(); } catch (e) { } }
   }
 }
 

@@ -44,6 +44,10 @@ class EyeActivity : ComponentActivity() {
         EyeUpdate.cleanup(this) // скачанный apk после перезапуска уже не нужен
         // geo-файлы из APK в папку ядра, без них ядро не стартует; копирование в фоне, это ~27 МБ
         Thread { EyeGeo.copyFromAssets(applicationContext) }.start()
+        // порт в настройках сохраняется при первом запуске и потом не обновляется от константы: переписываем старый 10808
+        if (com.v2ray.ang.handler.MmkvManager.decodeSettingsString(com.v2ray.ang.AppConfig.PREF_SOCKS_PORT) == "10808") {
+            com.v2ray.ang.handler.MmkvManager.encodeSettings(com.v2ray.ang.AppConfig.PREF_SOCKS_PORT, com.v2ray.ang.AppConfig.PORT_SOCKS)
+        }
         // падение пишем в файл, чтобы при следующем открытии оно показалось в логе приложения
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -203,6 +207,29 @@ class EyeActivity : ComponentActivity() {
         fun disconnect() {
             EyeMonitor.stop()
             LauncherManager.stopService(this@EyeActivity)
+        }
+
+        /** Уведомление, когда туннель отключился сам (не по кнопке). */
+        @JavascriptInterface
+        fun notifyDown() {
+            runOnUiThread {
+                try {
+                    val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    val channel = "eye_vpn_down"
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        nm.createNotificationChannel(android.app.NotificationChannel(channel, "eyespeak", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+                    }
+                    val n = androidx.core.app.NotificationCompat.Builder(this@EyeActivity, channel)
+                        .setSmallIcon(android.R.drawable.stat_sys_warning)
+                        .setContentTitle("eyespeak")
+                        .setContentText("Туннель отключён по непредвиденным причинам")
+                        .setAutoCancel(true)
+                        .build()
+                    nm.notify(41, n)
+                } catch (e: Exception) {
+                    com.v2ray.ang.util.LogUtil.e(EyeCoreLog.TAG, "notifyDown failed", e)
+                }
+            }
         }
 
         /** Пинг через локальный HTTP-прокси Xray (туннель должен быть поднят). */
