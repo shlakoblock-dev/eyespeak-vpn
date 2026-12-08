@@ -209,6 +209,12 @@ class EyeActivity : ComponentActivity() {
             LauncherManager.stopService(this@EyeActivity)
         }
 
+        /** Трассировка из интерфейса: пишет в лог, из какой JS-функции пришла команда отключения. */
+        @JavascriptInterface
+        fun trace(msg: String) {
+            EyeCoreLog.add(-2, msg)
+        }
+
         /** Уведомление, когда туннель отключился сам (не по кнопке). */
         @JavascriptInterface
         fun notifyDown() {

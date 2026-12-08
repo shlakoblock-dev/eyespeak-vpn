@@ -642,7 +642,7 @@ function doToggleConnect() {
   } else {
     state = "off"; ping = null;
     log("[ OK ] " + tr("disconnecting"));
-    if (window.Android) Android.disconnect();
+    if (window.Android) { Android.trace("JS toggleConnect off: " + String(new Error().stack).split("\n").slice(1, 4).join(" | ")); Android.disconnect(); }
   }
   render();
 }
@@ -653,7 +653,7 @@ function onVpnState(running) {
     // только если туннель реально работал: на старте служба ещё не поднялась и убивать её нельзя
     const wasOn = state === "on";
     state = "off"; ping = null; log("[INFO] " + tr("tunnelStopped")); render();
-    if (wasOn && window.Android) { try { Android.disconnect(); Android.notifyDown(); } catch (e) { } }
+    if (wasOn && window.Android) { try { Android.trace("JS onVpnState wasOn"); Android.disconnect(); Android.notifyDown(); } catch (e) { } }
   }
 }
 
