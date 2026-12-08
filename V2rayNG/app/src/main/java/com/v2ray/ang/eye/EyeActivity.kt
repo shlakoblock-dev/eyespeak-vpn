@@ -42,6 +42,8 @@ class EyeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         EyeUpdate.cleanup(this) // скачанный apk после перезапуска уже не нужен
+        // geo-файлы из APK в папку ядра, без них ядро не стартует; копирование в фоне, это ~27 МБ
+        Thread { EyeGeo.copyFromAssets(applicationContext) }.start()
         // падение пишем в файл, чтобы при следующем открытии оно показалось в логе приложения
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
