@@ -1,37 +1,72 @@
 package com.v2ray.ang.eye
 
 import android.content.Context
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /**
- * Промокод: приложение сверяет введённый код со списком в гисте codes.txt (по одному коду в строке).
- * Если код найден, запоминаем, что доступ открыт, и больше не спрашиваем.
+ * Промокод и доступ к списку серверов.
+ * Приложение шлёт код на скрипт (Google Apps Script). Скрипт проверяет код, сжигает его
+ * и выдаёт токен устройства. По токену скрипт отдаёт список серверов.
+ * Ссылок на источники и секретов GitHub в приложении нет.
  */
 object EyeGate {
 
-    private const val CODES_URL = "https://gist.githubusercontent.com/shlakoblock-dev/e16553d5c5c959f256cc9423d603e837/raw/codes.txt"
+    // Сюда вставить URL веб-приложения из Google Apps Script (заканчивается на /exec)
+    private const val SCRIPT_URL = "PASTE_APPS_SCRIPT_URL_HERE"
     private const val PREFS = "eye_gate"
 
     fun isUnlocked(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("ok", false)
+        prefs(context).getBoolean("ok", false) && prefs(context).getString("tok", null) != null
 
-    /** true — код есть в гисте (запоминаем), false — такого кода нет, null — гист недоступен. */
+    /** true — код принят (и сгорел), false — такого кода нет, null — сервер недоступен. */
     fun check(context: Context, input: String): Boolean? {
         val code = input.trim().uppercase()
         if (code.isEmpty()) return false
-        val text = try {
-            val c = (URL(CODES_URL + "?r=" + System.currentTimeMillis()).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 10000
+        val text = get(SCRIPT_URL + "?code=" + URLEncoder.encode(code, "UTF-8")) ?: return null
+        return try {
+            val j = JSONObject(text)
+            val ok = j.optBoolean("ok", false)
+            if (ok) {
+                prefs(context).edit()
+                    .putBoolean("ok", true)
+                    .putString("tok", j.optString("token"))
+                    .apply()
             }
-            if (c.responseCode !in 200..299) return null
-            c.inputStream.bufferedReader().use { it.readText() }
+            ok
         } catch (e: Exception) {
-            return null
+            null
         }
-        val ok = text.lines().any { it.trim().uppercase() == code }
-        if (ok) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("ok", true).apply()
-        return ok
+    }
+
+    /** Источники серверов: основной текст и запасные. null — нет доступа (нет токена) или сервер недоступен. */
+    fun sources(context: Context): Pair<String, List<String>>? {
+        val tok = prefs(context).getString("tok", null) ?: return null
+        val text = get(SCRIPT_URL + "?action=sources&token=" + URLEncoder.encode(tok, "UTF-8")) ?: return null
+        return try {
+            val j = JSONObject(text)
+            if (!j.optBoolean("ok", false)) return null
+            val arr = j.optJSONArray("backup")
+            val backup = if (arr == null) emptyList() else (0 until arr.length()).map { arr.optString(it) }
+            j.optString("main") to backup
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun get(url: String): String? = try {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 60000
+            instanceFollowRedirects = true
+        }
+        if (c.responseCode !in 200..299) null
+        else c.inputStream.bufferedReader().use { it.readText() }
+    } catch (e: Exception) {
+        null
     }
 }

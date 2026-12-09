@@ -15,7 +15,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
 
 /**
  * Порт speed.py на Kotlin. Пишет серверы в подписку eyespeak (SUB_ID),
@@ -26,9 +25,7 @@ object EyeSearch {
 
     const val SUB_ID = "eyespeak"
     const val SUB_NAME = "eyespeak vpn"
-    // основной источник: список, который отдаёт speed.py; без кеша (случайный параметр)
-    private const val GIST_URL = "https://gist.githubusercontent.com/shlakoblock-dev/e16553d5c5c959f256cc9423d603e837/raw/sub.txt"
-
+    // источники (гист и резервные ссылки) живут только на сервере, см. EyeGate.sources
     private const val TCP_TIMEOUT_MS = 2500
     private const val MEASURE_TIMEOUT_MS = 4000L   // один конфиг не держит поиск дольше
     private const val MAX_PING_MS = 2500L
@@ -36,14 +33,6 @@ object EyeSearch {
     private const val NEED = 35
     private const val TIME_LIMIT_MS = 120_000L
     private const val TEST_URL = "https://www.gstatic.com/generate_204"
-
-    // резервные источники: только те, что дали живые серверы в анализе speed.py
-    private val SOURCES = listOf(
-        "https://raw.githubusercontent.com/PizdukMod/PizdukVPN/refs/heads/main/sub",
-        "https://raw.githubusercontent.com/s0ulcoil/HavenVPN/refs/heads/main/Haven",
-        "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/server.txt",
-        "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"
-    )
 
     private val BLACKLIST = listOf(
         "cloudflare", "chatgpt", "openai", "google", "googleapis",
@@ -68,9 +57,14 @@ object EyeSearch {
             return@withContext 0
         }
 
-        cb.onLog("[....] Скачиваю список из гиста...")
+        cb.onLog("[....] Запрашиваю список у сервера...")
         cb.onProgress("fetch", 0, 0)
-        val gist = fetch(GIST_URL + "?r=" + System.currentTimeMillis())
+        val src = EyeGate.sources(context)
+        if (src == null) {
+            cb.onLog("[FAIL] Нет доступа к списку: введи промокод или проверь сеть")
+            return@withContext 0
+        }
+        val (gist, backups) = src
 
         // старую выдачу поиска убираем, новый список пишем с нуля
         try {
@@ -135,8 +129,8 @@ object EyeSearch {
         }
 
         if (found < NEED && System.currentTimeMillis() - start < TIME_LIMIT_MS) {
-            cb.onLog("[WARN] В гисте живых $found из $NEED, проверяю резервные ссылки")
-            pass(SOURCES.map { url -> async { fetch(url) } }.awaitAll())
+            cb.onLog("[WARN] В основном списке живых $found из $NEED, проверяю резервные ссылки")
+            pass(backups)
         }
 
         cb.onLog(if (found > 0) "[ OK ] Найдено: $found" else "[WARN] Живых не нашлось")
@@ -215,9 +209,4 @@ object EyeSearch {
             Socket().use { s -> s.connect(InetSocketAddress(host, port), TCP_TIMEOUT_MS); true }
         } catch (e: Exception) { false }
     }
-
-    private fun fetch(url: String): String = try {
-        URL(url).openConnection().apply { connectTimeout = 5000; readTimeout = 8000 }
-            .getInputStream().bufferedReader().use { it.readText() }
-    } catch (e: Exception) { "" }
 }
