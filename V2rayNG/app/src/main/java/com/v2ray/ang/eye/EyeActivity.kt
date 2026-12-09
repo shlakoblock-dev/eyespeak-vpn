@@ -83,7 +83,7 @@ class EyeActivity : ComponentActivity() {
         js("onDownAccepted()")
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDownIntent(intent)
     }
