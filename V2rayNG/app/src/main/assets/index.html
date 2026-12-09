@@ -9,6 +9,8 @@
       -webkit-font-smoothing: none; font-family: monospace; font-weight: 700; }
   body { margin: 0; padding: 40px 12px 110px; background: #000; color: #fff; font-size: 16px; line-height: 1.5; }
   .line { white-space: pre-wrap; word-break: break-all; min-height: 1.5em; }
+  /* список серверов: чуть мельче шрифт, зато больше воздуха между строками, чтобы кнопки не слипались */
+  #servers .line { font-size: 14px; line-height: 1.4; padding: 10px 0; word-break: normal; }
   .dim { color: #666; }
   #art { margin: 6px 0; font-size: min(3.4vw, 13px); line-height: 1.15; text-align: center; }
   .rule { white-space: pre; overflow: hidden; color: #666; }
@@ -463,8 +465,10 @@ function serverTags(name) {
 
 function rowText(i, mark) {
   const s = servers[i];
-  const p = s.ping > 0 ? " " + s.ping + " ms " + pingIcon(s.ping) : s.ping < 0 ? " " + pingIcon(-1) : "";
-  return (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + serverTags(s.name) + p;
+  // две строки: название (и метки) сверху, пинг со смайлом снизу, чтобы ничего не вылезало за экран
+  const head = (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + serverTags(s.name);
+  const tail = s.ping > 0 ? "\n      " + s.ping + " ms " + pingIcon(s.ping) : s.ping < 0 ? "\n      " + pingIcon(-1) : "";
+  return head + tail;
 }
 
 let page = 0;
@@ -671,20 +675,24 @@ function doToggleConnect() {
   } else {
     state = "off"; ping = null;
     log("[ OK ] " + tr("disconnecting"));
-    if (window.Android) { Android.trace("JS toggleConnect off: " + String(new Error().stack).split("\n").slice(1, 4).join(" | ")); Android.disconnect(); }
+    if (window.Android) { Android.trace("JS toggleConnect off: " + String(new Error().stack).split("\n").slice(1, 4).join(" | ")); Android.disconnect(); try { Android.cancelDown(); } catch (e) { } }
   }
   render();
 }
 
 function onVpnState(running) {
   if (running && state === "off" && Date.now() - since > 5000) { state = "wait"; since = Date.now(); render(); }
-  if (!running && state !== "off" && Date.now() - since > 8000) {
-    // только если туннель реально работал: на старте служба ещё не поднялась и убивать её нельзя
-    const wasOn = state === "on";
-    state = "off"; since = Date.now(); ping = null; log("[INFO] " + tr("tunnelStopped")); render();
-    // служба уже мертва (!running), вызывать disconnect не нужно: только уведомляем один раз
-    if (wasOn && window.Android) { try { Android.trace("JS onVpnState wasOn"); Android.notifyDown(); } catch (e) { } }
+  // служба сообщила «не работает», но туннель не выключаем: держим его до клика пользователя,
+  // либо пока сервер не умрёт по пингу (onPing → tunnelDead) или пропадёт интернет (onPing → timeout)
+  if (!running && state !== "off" && window.Android) {
+    try { Android.trace("JS onVpnState: служба молчит, туннель не трогаю (state=" + state + ")"); } catch (e) { }
   }
+}
+
+// тап по уведомлению: Kotlin уже погасил службу, здесь только сбрасываем интерфейс
+function onDownAccepted() {
+  if (state === "off") return;
+  state = "off"; ping = null; log("[ OK ] " + tr("disconnecting")); render();
 }
 
 function onVpnDenied() { state = "off"; log("[FAIL] " + tr("noVpnPerm")); render(); }
@@ -695,11 +703,16 @@ function onPing(ms) {
     const first = state !== "on";
     if (state === "off" && Date.now() - since < 5000) return;
     ping = ms; fails = 0; state = "on";
+    if (window.Android) { try { Android.cancelDown(); } catch (e) { } }
     pings.push(ms); if (pings.length > 24) pings.shift();
     if (first) { log("[ OK ] " + tr("tunnelOk")); render(); } else renderPing();
   } else if (state === "on") {
     ping = null;
-    if (++fails >= 3) { state = "wait"; since = Date.now(); log("[WARN] " + tr("noReply")); render(); }
+    if (++fails >= 3) {
+      state = "wait"; since = Date.now(); log("[WARN] " + tr("noReply")); render();
+      // уведомление: тап отключит туннель, если не трогать, через ~15 с он отключится сам
+      if (window.Android) { try { Android.notifyDown(); } catch (e) { } }
+    }
     else renderPing();
   } else if (state === "wait" && Date.now() - since > 15000) {
     log("[FAIL] " + tr("tunnelDead"));

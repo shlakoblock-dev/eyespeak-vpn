@@ -66,9 +66,27 @@ class EyeActivity : ComponentActivity() {
             loadUrl("file:///android_asset/index.html")
         }
         setContentView(web)
+        handleDownIntent(intent)
     }
 
     private fun js(code: String) = runOnUiThread { web.evaluateJavascript(code, null) }
+
+    private val EXTRA_DISCONNECT = "eye_disconnect"
+
+    /** Тап по уведомлению «впн не робит»: гасим туннель и сообщаем интерфейсу. */
+    private fun handleDownIntent(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_DISCONNECT, false) != true) return
+        i.removeExtra(EXTRA_DISCONNECT)
+        EyeMonitor.stop()
+        LauncherManager.stopService(this)
+        (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(41)
+        js("onDownAccepted()")
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        handleDownIntent(intent)
+    }
 
     private fun q(s: String) = JSONObject.quote(s)
 
@@ -209,6 +227,14 @@ class EyeActivity : ComponentActivity() {
             LauncherManager.stopService(this@EyeActivity)
         }
 
+        /** Убирает уведомление «впн не робит», когда связь вернулась или туннель уже отключён. */
+        @JavascriptInterface
+        fun cancelDown() {
+            runOnUiThread {
+                try { (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(41) } catch (_: Exception) { }
+            }
+        }
+
         /** Трассировка из интерфейса: пишет в лог, из какой JS-функции пришла команда отключения. */
         @JavascriptInterface
         fun trace(msg: String) {
@@ -225,10 +251,21 @@ class EyeActivity : ComponentActivity() {
                     if (android.os.Build.VERSION.SDK_INT >= 26) {
                         nm.createNotificationChannel(android.app.NotificationChannel(channel, "eyespeak", android.app.NotificationManager.IMPORTANCE_DEFAULT))
                     }
+                    val piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                        (if (android.os.Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+                    val flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    // тап по телу уведомления открывает приложение; две кнопки: открыть и отключить впн
+                    val openPi = android.app.PendingIntent.getActivity(this@EyeActivity, 42,
+                        Intent(this@EyeActivity, EyeActivity::class.java).apply { addFlags(flags) }, piFlags)
+                    val disconnectPi = android.app.PendingIntent.getActivity(this@EyeActivity, 41,
+                        Intent(this@EyeActivity, EyeActivity::class.java).apply { addFlags(flags); putExtra(EXTRA_DISCONNECT, true) }, piFlags)
                     val n = androidx.core.app.NotificationCompat.Builder(this@EyeActivity, channel)
                         .setSmallIcon(android.R.drawable.stat_sys_warning)
-                        .setContentTitle("eyespeak")
-                        .setContentText("Туннель отключён по непредвиденным причинам")
+                        .setContentTitle("eyespeak: туннель не отвечает")
+                        .setContentText("Сервер не отвечает на пинг")
+                        .setContentIntent(openPi)
+                        .addAction(0, "Открыть приложение", openPi)
+                        .addAction(0, "Отключить впн", disconnectPi)
                         .setAutoCancel(true)
                         .build()
                     nm.notify(41, n)
