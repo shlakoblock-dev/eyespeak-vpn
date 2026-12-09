@@ -75,7 +75,7 @@
     border: 1px solid #333; padding: 6px; margin: 8px 0;
   }
   #logOverlay .btns { display: flex; gap: 20px; color: #fff; font-size: 15px; }
-  #gateOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 24px 16px; z-index: 40; }
+  #gateOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 64px 16px 24px; z-index: 40; }
   #gateOverlay.active { display: block; }
   #gateText { color: #fff; font-size: 15px; margin-bottom: 12px; }
   #gateInput { width: 100%; box-sizing: border-box; background: #000; color: #fff; border: 1px solid #fff; font: 16px monospace; padding: 10px; }
@@ -146,6 +146,7 @@
   <input id="gateInput" maxlength="40" autocomplete="off" autocapitalize="characters">
   <div id="gateOk"></div>
   <div id="gateTg"></div>
+  <div id="gateLog" style="margin-top:28px;color:#fff;cursor:pointer;"></div>
 </div>
 <div id="appsOverlay">
   <div id="appsTitle"></div>
@@ -668,6 +669,9 @@ function copyLog() {
 }
 $("logCopy").onclick = copyLog;
 $("logClose").onclick = () => $("logOverlay").classList.remove("active");
+// кнопка лога на экране промокода: лог доступен, даже если меню закрыто оверлеем
+$("gateLog").textContent = cmd(tr("cmdLog"));
+$("gateLog").onclick = showLog;
 
 // остановить поиск (из меню); найденное остаётся в списке
 function stopSearch() {

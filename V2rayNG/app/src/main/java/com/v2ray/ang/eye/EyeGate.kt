@@ -64,9 +64,14 @@ object EyeGate {
             readTimeout = 60000
             instanceFollowRedirects = true
         }
-        if (c.responseCode !in 200..299) null
-        else c.inputStream.bufferedReader().use { it.readText() }
+        if (c.responseCode !in 200..299) {
+            EyeCoreLog.add(-7, "промокод: сервер ответил HTTP ${c.responseCode}")
+            null
+        } else {
+            c.inputStream.bufferedReader().use { it.readText() }
+        }
     } catch (e: Exception) {
+        EyeCoreLog.add(-7, "промокод: ${e.javaClass.simpleName}: ${e.message}")
         null
     }
 }
