@@ -427,10 +427,43 @@ function renderPing() {
   if ($("ping").dataset.text !== t) anim($("ping"), t, state === "wait" ? 2 : 8);
 }
 
+// значок пинга: зелёный быстрый, жёлтый средний, красный большой, череп — мёртв
+// наборы смайлов по цвету: каждый кадр выбирается случайный из своего набора
+const ICON_GREEN = ["✅", "❎", "🟩", "🟢", "💚", "🍏", "🥝", "🌿", "🍀", "🥦", "🐸", "🥬", "🦎", "🌱"];
+const ICON_YELLOW = ["🟨", "🟡", "💛", "⭐", "🌟", "🍋", "🌻", "🐤", "🧀", "🌕", "🍯", "🥇", "🐝", "🧽"];
+const ICON_RED = ["🟥", "🔴", "❤️", "🍎", "🍓", "🔥", "🧨", "🚨", "🍒", "🥊", "👹", "🩸", "🌶️", "🚩"];
+const ICON_SKULL = ["💀", "☠️", "🖤", "⚫", "🌑", "🕳️", "⬛", "🎱", "🕷️", "🦇"];
+
+function pingIcon(ms) {
+  // зелёный < 250 мс, жёлтый 250–1000, красный 1000–2500, череп — не ответил или больше 2500
+  const pool = ms < 0 || ms > 2500 ? ICON_SKULL : ms < 250 ? ICON_GREEN : ms <= 1000 ? ICON_YELLOW : ICON_RED;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+// смайлы меняются примерно 25 раз в секунду, только у серверов с пингом
+setInterval(() => {
+  if (!$("servers")) return;
+  [...$("servers").children].forEach(el => {
+    const i = +el.dataset.idx;
+    if (i < 0 || !servers[i] || !servers[i].ping || busy.has(el)) return;
+    const t = rowText(i, "*");
+    if (el.textContent !== t) { el.textContent = t; el.dataset.text = t; }
+  });
+}, 40);
+
+// метки по названию сервера: ютуб и белые списки
+function serverTags(name) {
+  const n = (name || "").toLowerCase();
+  const tags = [];
+  if (/youtube|ютуб|\byt\b/.test(n)) tags.push("📺 ютуб");
+  if (/white|whitelist|белы[йе] спис/.test(n)) tags.push("🔓 белый список");
+  return tags.length ? " " + tags.join(" ") : "";
+}
+
 function rowText(i, mark) {
   const s = servers[i];
-  const p = s.ping > 0 ? " " + s.ping + "ms" : s.ping < 0 ? " " + tr("dead") : "";
-  return (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + p;
+  const p = s.ping > 0 ? " " + s.ping + " ms " + pingIcon(s.ping) : s.ping < 0 ? " " + pingIcon(-1) : "";
+  return (i === selected ? "> [" + mark + "] " : "  [ ] ") + s.name + serverTags(s.name) + p;
 }
 
 let page = 0;
@@ -625,13 +658,7 @@ function onSearchDone(ok) {
 
 // ───────── подключение ────────────────────────────────────────────────────
 function toggleConnect() {
-  // подключение во время поиска: спрашиваем, что делать с поиском
-  if (state === "off" && searchRunning) {
-    showAsk("вы пытаетесь подключить vpn во время обновления подписки",
-      tr("stopSearchConnect"), () => { stopSearch(); doToggleConnect(); },
-      tr("continueSearch"), () => closeAsk());
-    return;
-  }
+  // подключаемся сразу, даже во время поиска: поиск спокойно идёт дальше, без вопросов
   doToggleConnect();
 }
 function doToggleConnect() {
@@ -711,6 +738,9 @@ function pingAll() {
   if (job === "search") { pinging = true; log("[PING] " + tr("pingAll") + " (поиск продолжается)"); }
   else if (!startJob("ping", "[PING] " + tr("pingAll"))) return;
   else pinging = true;
+  // перед замером сбрасываем пинги: у всех пропадают, потом появляются по мере ответов
+  servers.forEach(s => s.ping = 0);
+  renderServers();
   anim($("pingStop"), PROMPT + tr("stopPing"));
   $("pingStop").style.display = "block";
   $("pingStop").onclick = () => press($("pingStop"), stopPing);
