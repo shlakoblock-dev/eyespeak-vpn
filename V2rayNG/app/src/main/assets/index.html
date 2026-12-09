@@ -75,6 +75,11 @@
     border: 1px solid #333; padding: 6px; margin: 8px 0;
   }
   #logOverlay .btns { display: flex; gap: 20px; color: #fff; font-size: 15px; }
+  #accessOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 24px 16px; z-index: 30; }
+  #accessOverlay.active { display: block; }
+  #accessText { color: #fff; font-size: 15px; margin-bottom: 12px; }
+  #accessInput { width: 100%; box-sizing: border-box; background: #000; color: #fff; border: 1px solid #fff; font: 16px monospace; padding: 10px; text-transform: uppercase; }
+  #accessOk { display: inline-block; margin-top: 14px; border: 1px solid #fff; padding: 8px 10px; color: #fff; cursor: pointer; }
   #logOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; }
 </style>
 </head>
@@ -128,6 +133,12 @@
 <div id="menu"></div>
 <div class="line"></div>
 <div class="rule"></div>
+<div id="accessOverlay">
+  <div id="accessText"></div>
+  <input id="accessInput" maxlength="32" autocomplete="off" autocapitalize="characters">
+  <div id="accessOk"></div>
+</div>
+<div class="line dim" id="counter"></div>
 <div id="servers"></div>
 <div class="rule"></div>
 <div class="line dim" id="foot"></div>
@@ -546,6 +557,8 @@ function onRowTap(i) {
   if (el) pick(el, i);
 }
 
+const animated = new Set(); // серверы, которые уже «напечатались» и больше не анимируются заново
+
 function renderServers() {
   const box = $("servers");
   page = Math.min(page, pages() - 1);
@@ -560,7 +573,9 @@ function renderServers() {
     if (!el) el = line(box, "", null);
     el.dataset.idx = i;
     el.onclick = () => press(el, () => onRowTap(+el.dataset.idx));
-    anim(el, rowText(i, "*"));
+    const txt = rowText(i, "*");
+    if (!animated.has(servers[i].id)) { animated.add(servers[i].id); anim(el, txt); }
+    else { el.textContent = txt; el.dataset.text = txt; }
   }
   nav.forEach(([text, action], j) => {
     let el = box.children[rows + j];
@@ -570,6 +585,9 @@ function renderServers() {
     anim(el, text);
   });
   if (!servers.length) log("[INFO] " + tr("noServers"));
+  // счётчик: мёртвые (ping < 0) не считаем, тех что ещё не проверены тоже не считаем как рабочие
+  const cnt = $("counter");
+  if (cnt) cnt.textContent = "рабочих: " + servers.filter(s => s.ping > 0).length + " из " + servers.filter(s => s.ping >= 0).length;
 }
 
 let serversLoaded = false;
@@ -696,6 +714,16 @@ function onSearchServerFound(id, name, pingMs) {
   reloadServers();
 }
 
+let autoSearch = false, autoPrev = 0;
+// фоновое обновление подписки: без оверлея, поиск идёт сам, только сообщаем если серверов стало меньше
+function startAutoUpdate() {
+  if (searchRunning || job || !window.Android) return;
+  autoSearch = true; autoPrev = servers.filter(s => s.ping >= 0).length;
+  searchServers();
+  backgroundSearch();
+}
+setInterval(startAutoUpdate, 30 * 60 * 1000);
+
 function onSearchDone(ok) {
   $("searchBarFill").style.width = "100%";
   $("searchPhase").textContent = ok ? tr("done") : tr("noAliveShort");
@@ -708,6 +736,11 @@ function onSearchDone(ok) {
     hideSearchOverlay();
     if (menuOpen) buildMenu();
   }, 1800);
+  if (autoSearch) {
+    autoSearch = false;
+    const now = servers.filter(s => s.ping >= 0).length;
+    if (now < autoPrev) showAsk("серверов стало меньше: было " + autoPrev + ", стало " + now, "понятно", closeAsk, "понятно", closeAsk);
+  }
 }
 
 // ───────── подключение ────────────────────────────────────────────────────
@@ -929,13 +962,41 @@ function checkUpdateNow() {
   if (window.Android) Android.checkUpdate(true);
 }
 // коллбэк от Kotlin: latest = -1 если проверка не удалась
+// ввод кода подключения: сервер ответил, что кода нет, неверный или он занят другим устройством
+const ACCESS_MSG = {
+  NO_CODE: "нет кода подключения, введите код:",
+  BAD_CODE: "такого кода нет, введите другой:",
+  USED: "этот код уже закреплён за другим устройством:",
+  NETWORK: "не получилось связаться с сервером, введите код ещё раз:",
+  UPSTREAM: "сервер не отдал конфиги, попробуйте позже:",
+};
+function onAccessError(reason) {
+  const msg = ACCESS_MSG[reason] || ("ошибка: " + reason + ", введите код:");
+  log("[FAIL] " + msg);
+  $("accessText").textContent = msg;
+  $("accessInput").value = "";
+  $("accessOk").textContent = cmd("ввести_код");
+  $("accessOverlay").classList.add("active");
+  $("accessInput").focus();
+}
+function submitAccess() {
+  const code = $("accessInput").value.trim();
+  if (!code) return;
+  if (window.Android) Android.saveCode(code);
+  $("accessOverlay").classList.remove("active");
+  searchServers();
+}
+$("accessOk").onclick = submitAccess;
+$("accessInput").addEventListener("keydown", e => { if (e.key === "Enter") submitAccess(); });
+
+function fmtVer(n) { return Math.floor(n / 1000000) + "." + Math.floor(n % 1000000 / 1000) + "." + (n % 1000); }
 function onUpdateInfo(latest, cur, url, manual, notes) {
   if (latest < 0) { if (manual) log("[FAIL] " + tr("updFail")); return; }
-  if (latest <= cur) { if (manual) log("[ OK ] " + tr("updUpToDate") + " (1." + cur + ")"); return; }
+  if (latest <= cur) { if (manual) log("[ OK ] " + tr("updUpToDate") + " (" + fmtVer(cur) + ")"); return; }
   if (!manual && updOffered) return;   // «позже» — до перезахода не напоминаем
   updOffered = true;
   updUrl = url;
-  $("updPhase").textContent = tr("updAvail") + " 1." + latest + " (" + tr("updCur") + " 1." + cur + ")";
+  $("updPhase").textContent = tr("updAvail") + " " + fmtVer(latest) + " (" + tr("updCur") + " " + fmtVer(cur) + ")";
   $("updLog").textContent = notes ? notes + "\n" : "";
   $("updBarFill").style.width = "0%";
   $("updNow").textContent = cmd(tr("updNow"));

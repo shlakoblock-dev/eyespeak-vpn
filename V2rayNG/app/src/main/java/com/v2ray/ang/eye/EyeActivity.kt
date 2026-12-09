@@ -204,7 +204,15 @@ class EyeActivity : ComponentActivity() {
                 }
                 js("onUpdLog(${q("[ OK ] скачано, открываю установщик")})")
                 js("onUpdReady()")
-                runOnUiThread { EyeUpdate.install(this@EyeActivity, f) }
+                runOnUiThread {
+                    try {
+                        EyeUpdate.install(this@EyeActivity, f)
+                    } catch (e: Exception) {
+                        EyeCoreLog.add(-6, "install failed: $e")
+                        js("onUpdError(${q("установщик не открылся: " + (e.message ?: e.javaClass.simpleName) + ". Открываю ссылку в браузере")})")
+                        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) { }
+                    }
+                }
             }
         }
 
@@ -305,6 +313,12 @@ class EyeActivity : ComponentActivity() {
             return arr.toString()
         }
 
+        /** Сохраняет введённый код подключения (потом уходит на сервер вместе с ID устройства). */
+        @JavascriptInterface
+        fun saveCode(code: String) {
+            EyeAccess.saveCode(this@EyeActivity, code)
+        }
+
         @JavascriptInterface
         fun select(guid: String) {
             MmkvManager.setSelectServer(guid)
@@ -329,6 +343,8 @@ class EyeActivity : ComponentActivity() {
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     js("onSearchLog(${q("[WARN] поиск остановлен")})")
                     found = MmkvManager.decodeServerList(EyeSearch.SUB_ID).size
+                } catch (e: EyeAccess.AccessException) {
+                    js("onAccessError(${q(e.reason)})")
                 } catch (e: Throwable) {
                     js("onSearchLog(${q("[FAIL] " + (e.message ?: e.javaClass.simpleName))})")
                 } finally {

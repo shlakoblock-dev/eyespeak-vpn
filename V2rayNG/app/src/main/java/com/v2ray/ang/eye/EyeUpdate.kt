@@ -15,11 +15,20 @@ object EyeUpdate {
 
     private const val API = "https://api.github.com/repos/shlakoblock-dev/eyespeak-vpn/releases/latest"
     private const val APK_NAME = "eyespeak-update.apk"
-    private val NUM = Regex("""1\.(\d+)""")
+    private val NUM = Regex("""1\.(\d+)(?:\.(\d+))?(?:\.(\d+))?""")
+
+    /** 1.A.B.C → число для сравнения; старые теги вида 1.N считаются как 1.N.0. */
+    fun code(s: String?): Int? {
+        val m = NUM.find(s ?: return null) ?: return null
+        val a = m.groupValues[1].toIntOrNull() ?: return null
+        val b = m.groupValues[2].toIntOrNull() ?: 0
+        val c = m.groupValues[3].toIntOrNull() ?: 0
+        return a * 1000000 + b * 1000 + c
+    }
 
     data class Info(val latest: Int, val url: String, val notes: String)
 
-    fun currentNum(): Int = NUM.find(BuildConfig.VERSION_NAME)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    fun currentNum(): Int = code(BuildConfig.VERSION_NAME) ?: 0
 
     /** Последний релиз или null, если не получилось (нет сети, нет apk). */
     fun latest(): Info? = try {
@@ -29,7 +38,7 @@ object EyeUpdate {
             connectTimeout = 8000; readTimeout = 8000
         }
         val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-        val num = NUM.find(json.optString("tag_name"))?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val num = code(json.optString("tag_name")) ?: return null
         val assets = json.optJSONArray("assets") ?: return null
         val apks = (0 until assets.length()).map { assets.getJSONObject(it) }
             .filter { it.optString("name").endsWith(".apk") }
@@ -75,6 +84,8 @@ object EyeUpdate {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            // на части прошивок без clipData установщик не получает доступ к файлу и пишет «не открывается»
+            clipData = android.content.ClipData.newRawUri("eyespeak-update", uri)
         }
         context.startActivity(intent)
     }
