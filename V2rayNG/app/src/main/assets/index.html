@@ -652,8 +652,9 @@ function onVpnState(running) {
   if (!running && state !== "off" && Date.now() - since > 8000) {
     // только если туннель реально работал: на старте служба ещё не поднялась и убивать её нельзя
     const wasOn = state === "on";
-    state = "off"; ping = null; log("[INFO] " + tr("tunnelStopped")); render();
-    if (wasOn && window.Android) { try { Android.trace("JS onVpnState wasOn"); Android.disconnect(); Android.notifyDown(); } catch (e) { } }
+    state = "off"; since = Date.now(); ping = null; log("[INFO] " + tr("tunnelStopped")); render();
+    // служба уже мертва (!running), вызывать disconnect не нужно: только уведомляем один раз
+    if (wasOn && window.Android) { try { Android.trace("JS onVpnState wasOn"); Android.notifyDown(); } catch (e) { } }
   }
 }
 
