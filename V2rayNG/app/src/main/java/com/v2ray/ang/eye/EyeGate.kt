@@ -15,7 +15,7 @@ import java.net.URLEncoder
 object EyeGate {
 
     // Сюда вставить URL веб-приложения из Google Apps Script (заканчивается на /exec)
-    private const val SCRIPT_URL = "PASTE_APPS_SCRIPT_URL_HERE"
+    private const val SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxhFGtZjukin5VvIB8U2m8TmTKI6R141PoT6WETFzyju3iIt3hcecVirqld8EOlV9H0_Q/exec"
     private const val PREFS = "eye_gate"
 
     fun isUnlocked(context: Context): Boolean =
