@@ -313,10 +313,55 @@ class EyeActivity : ComponentActivity() {
             return arr.toString()
         }
 
-        /** Сохраняет введённый код подключения (потом уходит на сервер вместе с ID устройства). */
+        /** Открыт ли доступ (промокод уже введён). */
         @JavascriptInterface
-        fun saveCode(code: String) {
-            EyeAccess.saveCode(this@EyeActivity, code)
+        fun isUnlocked(): Boolean = EyeGate.isUnlocked(this@EyeActivity)
+
+        /** Проверка промокода в фоне, результат уходит в onCodeResult(true/false/null). */
+        @JavascriptInterface
+        fun checkCode(code: String) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val r = EyeGate.check(this@EyeActivity, code)
+                js("onCodeResult(${if (r == null) "null" else r.toString()})")
+            }
+        }
+
+        /** Открыть ссылку (например, телеграм) во внешнем приложении. */
+        @JavascriptInterface
+        fun openLink(url: String) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) { }
+        }
+
+        /** Установленные приложения для выборочного впн: [{pkg, name, sel}], без себя и без системных без иконки. */
+        @JavascriptInterface
+        fun getApps(): String = try {
+            val pm = packageManager
+            val sel = MmkvManager.decodeSettingsStringSet(AppConfig.PREF_PER_APP_PROXY_SET) ?: mutableSetOf()
+            val arr = JSONArray()
+            pm.getInstalledPackages(0)
+                .filter { it.packageName != packageName && pm.getLaunchIntentForPackage(it.packageName) != null }
+                .map { it.packageName to (it.applicationInfo?.loadLabel(pm)?.toString() ?: it.packageName) }
+                .sortedBy { it.second.lowercase() }
+                .forEach { (pkg, name) -> arr.put(JSONObject().put("pkg", pkg).put("name", name).put("sel", sel.contains(pkg))) }
+            arr.toString()
+        } catch (e: Exception) { "[]" }
+
+        /** Текущий режим: enabled — включён ли выборочный впн, bypass — режим «кроме выбранных». */
+        @JavascriptInterface
+        fun getAppMode(): String = JSONObject()
+            .put("enabled", MmkvManager.decodeSettingsBool(AppConfig.PREF_PER_APP_PROXY))
+            .put("bypass", MmkvManager.decodeSettingsBool(AppConfig.PREF_BYPASS_APPS))
+            .toString()
+
+        /** mode: off — все приложения через впн; only — только выбранные; except — все, кроме выбранных. */
+        @JavascriptInterface
+        fun setAppMode(mode: String, packagesJson: String) {
+            MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY, mode != "off")
+            MmkvManager.encodeSettings(AppConfig.PREF_BYPASS_APPS, mode == "except")
+            val arr = try { JSONArray(packagesJson) } catch (_: Exception) { JSONArray() }
+            val set = mutableSetOf<String>()
+            for (i in 0 until arr.length()) set.add(arr.getString(i))
+            MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY_SET, set)
         }
 
         @JavascriptInterface
@@ -343,8 +388,6 @@ class EyeActivity : ComponentActivity() {
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     js("onSearchLog(${q("[WARN] поиск остановлен")})")
                     found = MmkvManager.decodeServerList(EyeSearch.SUB_ID).size
-                } catch (e: EyeAccess.AccessException) {
-                    js("onAccessError(${q(e.reason)})")
                 } catch (e: Throwable) {
                     js("onSearchLog(${q("[FAIL] " + (e.message ?: e.javaClass.simpleName))})")
                 } finally {

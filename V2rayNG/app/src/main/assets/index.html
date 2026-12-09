@@ -75,11 +75,19 @@
     border: 1px solid #333; padding: 6px; margin: 8px 0;
   }
   #logOverlay .btns { display: flex; gap: 20px; color: #fff; font-size: 15px; }
-  #accessOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 24px 16px; z-index: 30; }
-  #accessOverlay.active { display: block; }
-  #accessText { color: #fff; font-size: 15px; margin-bottom: 12px; }
-  #accessInput { width: 100%; box-sizing: border-box; background: #000; color: #fff; border: 1px solid #fff; font: 16px monospace; padding: 10px; text-transform: uppercase; }
-  #accessOk { display: inline-block; margin-top: 14px; border: 1px solid #fff; padding: 8px 10px; color: #fff; cursor: pointer; }
+  #gateOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 24px 16px; z-index: 40; }
+  #gateOverlay.active { display: block; }
+  #gateText { color: #fff; font-size: 15px; margin-bottom: 12px; }
+  #gateInput { width: 100%; box-sizing: border-box; background: #000; color: #fff; border: 1px solid #fff; font: 16px monospace; padding: 10px; }
+  #gateOk { display: inline-block; margin-top: 14px; border: 1px solid #fff; padding: 8px 10px; color: #fff; cursor: pointer; }
+  #gateTg { margin-top: 22px; color: #fff; text-decoration: underline; cursor: pointer; font-size: 15px; }
+  #appsOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 20px 16px; z-index: 25; overflow-y: auto; }
+  #appsOverlay.active { display: block; }
+  #appsTitle { color: #fff; font-size: 15px; margin-bottom: 10px; }
+  #appsOverlay .btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+  #appsOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; color: #fff; font-size: 14px; }
+  #appsOverlay .btns span.on { background: #fff; color: #000; }
+  #appsList .row { cursor: pointer; padding: 9px 0; font-size: 14px; color: #fff; white-space: pre-wrap; word-break: break-all; border-bottom: 1px solid #111; }
   #logOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; }
 </style>
 </head>
@@ -133,10 +141,17 @@
 <div id="menu"></div>
 <div class="line"></div>
 <div class="rule"></div>
-<div id="accessOverlay">
-  <div id="accessText"></div>
-  <input id="accessInput" maxlength="32" autocomplete="off" autocapitalize="characters">
-  <div id="accessOk"></div>
+<div id="gateOverlay">
+  <div id="gateText"></div>
+  <input id="gateInput" maxlength="40" autocomplete="off" autocapitalize="characters">
+  <div id="gateOk"></div>
+  <div id="gateTg"></div>
+</div>
+<div id="appsOverlay">
+  <div id="appsTitle"></div>
+  <div class="btns" id="appsModes"></div>
+  <div id="appsList"></div>
+  <div class="btns"><span id="appsSave"></span><span id="appsClose"></span></div>
 </div>
 <div class="line dim" id="counter"></div>
 <div id="servers"></div>
@@ -882,7 +897,8 @@ function appVersion() { try { return Android.version(); } catch (e) { return "1.
 
 function menuItems() {
   const items = [
-    ["> " + tr("cmdUpdate"), searchServers],     // нативный поиск
+    ["> " + tr("cmdUpdate"), searchServers],
+    ["> ./приложения_впн", openApps],     // нативный поиск
     ["> " + tr("cmdPing"), pingAll],
     [tr("cmdLog"), showLog],  // лог
     [tr("cmdUpdApp"), checkUpdateNow]
@@ -949,6 +965,7 @@ function closeAsk() { $("askOverlay").classList.remove("active"); }
 
 // кнопка назад: сначала закрываем открытые оверлеи, на главном экране спрашиваем про выход
 function onBack() {
+  if ($("gateOverlay").classList.contains("active")) return;  // без промокода назад не выйти
   if ($("logOverlay").classList.contains("active")) { $("logOverlay").classList.remove("active"); return; }
   if ($("askOverlay").classList.contains("active")) { closeAsk(); return; }
   if ($("updOverlay").classList.contains("active")) { closeUpd(); return; }
@@ -962,32 +979,60 @@ function checkUpdateNow() {
   if (window.Android) Android.checkUpdate(true);
 }
 // коллбэк от Kotlin: latest = -1 если проверка не удалась
-// ввод кода подключения: сервер ответил, что кода нет, неверный или он занят другим устройством
-const ACCESS_MSG = {
-  NO_CODE: "нет кода подключения, введите код:",
-  BAD_CODE: "такого кода нет, введите другой:",
-  USED: "этот код уже закреплён за другим устройством:",
-  NETWORK: "не получилось связаться с сервером, введите код ещё раз:",
-  UPSTREAM: "сервер не отдал конфиги, попробуйте позже:",
-};
-function onAccessError(reason) {
-  const msg = ACCESS_MSG[reason] || ("ошибка: " + reason + ", введите код:");
-  log("[FAIL] " + msg);
-  $("accessText").textContent = msg;
-  $("accessInput").value = "";
-  $("accessOk").textContent = cmd("ввести_код");
-  $("accessOverlay").classList.add("active");
-  $("accessInput").focus();
+// промокод: без него интерфейс закрыт, закрыть окно нельзя
+function showGate(msg) { $("gateText").textContent = msg; $("gateOverlay").classList.add("active"); $("gateInput").focus(); }
+function submitGate() {
+  const c = $("gateInput").value;
+  if (!c.trim()) return;
+  $("gateText").textContent = "проверяю...";
+  if (window.Android) Android.checkCode(c);
 }
-function submitAccess() {
-  const code = $("accessInput").value.trim();
-  if (!code) return;
-  if (window.Android) Android.saveCode(code);
-  $("accessOverlay").classList.remove("active");
-  searchServers();
+function onCodeResult(r) {
+  if (r === true) { $("gateOverlay").classList.remove("active"); log("[ OK ] доступ открыт"); return; }
+  if (r === false) { $("gateText").textContent = "такого промокода нет, попробуй ещё раз"; $("gateInput").value = ""; return; }
+  $("gateText").textContent = "нет связи с сервером, попробуй ещё раз";
 }
-$("accessOk").onclick = submitAccess;
-$("accessInput").addEventListener("keydown", e => { if (e.key === "Enter") submitAccess(); });
+$("gateOk").onclick = submitGate;
+$("gateInput").addEventListener("keydown", e => { if (e.key === "Enter") submitGate(); });
+$("gateOk").textContent = cmd("войти");
+$("gateTg").textContent = "нет кода? t.me/eyespeakvpn";
+$("gateTg").onclick = () => { if (window.Android) Android.openLink("https://t.me/eyespeakvpn"); };
+if (window.Android && !Android.isUnlocked()) showGate("введите промокод, чтобы открыть приложение");
+
+// выборочный впн: какие приложения идут через впн (изменения применяются при следующем подключении)
+let appsMode = "off", appsSel = new Set(), appsAll = [];
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function openApps() {
+  if (!window.Android) { log("[FAIL] нет моста Android"); return; }
+  const m = JSON.parse(Android.getAppMode());
+  appsMode = !m.enabled ? "off" : m.bypass ? "except" : "only";
+  appsAll = JSON.parse(Android.getApps());
+  appsSel = new Set(appsAll.filter(a => a.sel).map(a => a.pkg));
+  renderApps();
+  $("appsOverlay").classList.add("active");
+}
+function renderApps() {
+  const modes = [["off", "все приложения"], ["only", "только выбранные"], ["except", "кроме выбранных"]];
+  $("appsTitle").textContent = appsMode === "off" ? "впн для всех приложений"
+    : appsMode === "only" ? "впн только для отмеченных" : "впн для всех, кроме отмеченных";
+  $("appsModes").innerHTML = modes.map(([k, t]) => `<span class="${appsMode === k ? "on" : ""}" data-m="${k}">${t}</span>`).join("");
+  $("appsModes").querySelectorAll("span").forEach(el => el.onclick = () => { appsMode = el.dataset.m; renderApps(); });
+  $("appsList").innerHTML = appsAll.map(a => `<div class="row" data-p="${esc(a.pkg)}">${appsSel.has(a.pkg) ? "[x] " : "[ ] "}${esc(a.name)}</div>`).join("");
+  $("appsList").querySelectorAll(".row").forEach(el => el.onclick = () => {
+    const p = el.dataset.p;
+    if (appsSel.has(p)) appsSel.delete(p); else appsSel.add(p);
+    renderApps();
+  });
+}
+function saveApps() {
+  if (window.Android) Android.setAppMode(appsMode, JSON.stringify([...appsSel]));
+  log("[ OK ] приложения для впн сохранены, переподключи впн, чтобы применилось");
+  $("appsOverlay").classList.remove("active");
+}
+$("appsSave").onclick = saveApps;
+$("appsClose").onclick = () => $("appsOverlay").classList.remove("active");
+$("appsSave").textContent = cmd("сохранить");
+$("appsClose").textContent = cmd("закрыть");
 
 function fmtVer(n) { return Math.floor(n / 1000000) + "." + Math.floor(n % 1000000 / 1000) + "." + (n % 1000); }
 function onUpdateInfo(latest, cur, url, manual, notes) {

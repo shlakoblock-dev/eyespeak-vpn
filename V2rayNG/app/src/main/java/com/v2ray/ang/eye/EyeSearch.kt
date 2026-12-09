@@ -70,7 +70,7 @@ object EyeSearch {
 
         cb.onLog("[....] Скачиваю список из гиста...")
         cb.onProgress("fetch", 0, 0)
-        val gist = EyeAccess.fetchConfigs(context) ?: fetch(GIST_URL + "?r=" + System.currentTimeMillis())
+        val gist = fetch(GIST_URL + "?r=" + System.currentTimeMillis())
 
         // старую выдачу поиска убираем, новый список пишем с нуля
         try {
