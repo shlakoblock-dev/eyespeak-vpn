@@ -125,6 +125,26 @@ object CoreServiceManager {
         startNetworkMonitor(service)
     }
 
+    // сторож: раз в секунду проверяет ядро и пишет в лог, когда и почему оно умерло
+    private var watchdogJob: kotlinx.coroutines.Job? = null
+
+    private fun startWatchdog(tunFd: Int) {
+        watchdogJob?.cancel()
+        com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog start, tunFd=$tunFd, hev=${SettingsManager.isUsingHevTun()}")
+        watchdogJob = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            var t = 0
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                t++
+                if (!isRunning()) {
+                    com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog: core DOWN after ${t}s, tunFd=$tunFd, vpnIface=${currentVpnInterface != null}")
+                    break
+                }
+                if (t % 5 == 0) com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog: alive ${t}s")
+            }
+        }
+    }
+
     @Throws(Exception::class)
     private fun launchCore(service: Service, vpnInterface: ParcelFileDescriptor?, isReload: Boolean = false) {
         val guid = MmkvManager.getSelectServer() ?: error("No server selected")
@@ -153,11 +173,18 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
-        coreController.startLoop(result.content, tunFd)
+        try {
+            coreController.startLoop(result.content, tunFd)
+        } catch (e: Throwable) {
+            com.v2ray.ang.eye.EyeCoreLog.add(-4, "startLoop threw: $e")
+            throw e
+        }
 
         if (!isRunning()) {
+            com.v2ray.ang.eye.EyeCoreLog.add(-4, "startLoop returned, isRunning=false")
             error("Core failed to start")
         }
+        startWatchdog(tunFd)
 
         if (browserDialer != null) {
             browserDialer!!.stop()
@@ -191,6 +218,8 @@ object CoreServiceManager {
      */
     fun stopCoreLoop(): Boolean {
         com.v2ray.ang.eye.EyeCoreLog.add(-1, "stopCoreLoop: " + Throwable().stackTrace.take(6).joinToString(" | ") { it.toString() })
+        watchdogJob?.cancel()
+        watchdogJob = null
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 
@@ -203,6 +232,7 @@ object CoreServiceManager {
                 try {
                     coreController.stopLoop()
                 } catch (e: Exception) {
+                    com.v2ray.ang.eye.EyeCoreLog.add(-4, "stopLoop threw: $e")
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", e)
                 }
             }
@@ -240,7 +270,8 @@ object CoreServiceManager {
         networkMonitor = NetworkMonitor(
             connectivity = connectivity,
             onUnderlyingNetworksChanged = { networks -> serviceControl?.get()?.setUnderlyingNetworks(networks) },
-            onHandover = { reloadCore() },
+            // перезапуск ядра при смене сети отключён: впн сам переподнимется или упадёт с уведомлением
+            onHandover = { com.v2ray.ang.eye.EyeCoreLog.add(-5, "смена сети: перезапуск ядра отключён") },
         ).also { it.register() }
     }
 
@@ -260,6 +291,7 @@ object CoreServiceManager {
 
         return try {
             val tunFd = currentVpnInterface
+            com.v2ray.ang.eye.EyeCoreLog.add(-5, "reloadCore: сеть сменилась, перезапуск ядра")
 
             isReloading = true
             connectionTestScope.coroutineContext.cancelChildren()
@@ -272,6 +304,7 @@ object CoreServiceManager {
             true
         } catch (e: Exception) {
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
+            com.v2ray.ang.eye.EyeCoreLog.add(-5, "reloadCore FAILED: $message")
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             false

@@ -441,15 +441,16 @@ function pingIcon(ms) {
 }
 
 // смайлы меняются примерно 25 раз в секунду, только у серверов с пингом
-setInterval(() => {
-  if (!$("servers")) return;
-  [...$("servers").children].forEach(el => {
+function iconTick() {
+  if ($("servers")) [...$("servers").children].forEach(el => {
     const i = +el.dataset.idx;
     if (i < 0 || !servers[i] || !servers[i].ping || busy.has(el)) return;
     const t = rowText(i, "*");
     if (el.textContent !== t) { el.textContent = t; el.dataset.text = t; }
   });
-}, 40);
+  setTimeout(iconTick, 80 + Math.random() * 40); // 8–11 раз в секунду
+}
+iconTick();
 
 // метки по названию сервера: ютуб и белые списки
 function serverTags(name) {
@@ -586,6 +587,7 @@ $("logClose").onclick = () => $("logOverlay").classList.remove("active");
 // остановить поиск (из меню); найденное остаётся в списке
 function stopSearch() {
   if (!searchRunning) return;
+  log("[WARN] " + tr("stopSearch") + "...");
   if (window.Android) Android.stopSearch(); // лог и обновление меню придут из onSearchDone
 }
 

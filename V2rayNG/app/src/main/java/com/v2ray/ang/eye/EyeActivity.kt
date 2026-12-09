@@ -316,7 +316,11 @@ class EyeActivity : ComponentActivity() {
             pingJob = lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     ensureCore()
-                    MmkvManager.decodeServerList(EyeSearch.SUB_ID).forEach { guid ->
+                    // сбрасываем старые пинги: в списке останутся только те, что проверены в этом прогоне
+                    val all = MmkvManager.decodeServerList(EyeSearch.SUB_ID)
+                    all.forEach { guid -> MmkvManager.encodeServerTestDelayMillis(guid, 0L) }
+                    js("reloadServers()")
+                    all.forEach { guid ->
                         val ms = EyeSearch.measureSafe(this@EyeActivity, guid)
                         MmkvManager.encodeServerTestDelayMillis(guid, ms)
                         js("reloadServers()")
