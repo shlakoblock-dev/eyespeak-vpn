@@ -48,11 +48,8 @@ class QSTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
 
-        if (CoreServiceManager.isRunning()) {
-            setState(Tile.STATE_ACTIVE)
-        } else {
-            setState(Tile.STATE_INACTIVE)
-        }
+        // состояние берём только от службы (MSG_REGISTER_CLIENT), а не из своего процесса, где ядра нет
+        setState(Tile.STATE_INACTIVE)
         mMsgReceive = ReceiveMessageHandler(this)
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY)
         ContextCompat.registerReceiver(applicationContext, mMsgReceive, mFilter, Utils.receiverFlags())
@@ -79,12 +76,6 @@ class QSTileService : TileService() {
      */
     override fun onClick() {
         super.onClick()
-        // тап по плитке открывает eyespeak, а не стоковый экран
-        startActivityAndCollapse(
-            android.content.Intent(this, com.v2ray.ang.eye.EyeActivity::class.java)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-        return
         when (qsTile.state) {
             Tile.STATE_INACTIVE -> {
                 LauncherManager.startServiceFromToggle(this)

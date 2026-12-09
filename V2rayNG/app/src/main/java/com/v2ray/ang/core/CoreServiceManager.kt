@@ -128,7 +128,7 @@ object CoreServiceManager {
     // сторож: раз в секунду проверяет ядро и пишет в лог, когда и почему оно умерло
     private var watchdogJob: kotlinx.coroutines.Job? = null
 
-    private fun startWatchdog(tunFd: Int) {
+    private fun startWatchdog(service: Service, tunFd: Int) {
         watchdogJob?.cancel()
         com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog start, tunFd=$tunFd, hev=${SettingsManager.isUsingHevTun()}")
         watchdogJob = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -138,6 +138,8 @@ object CoreServiceManager {
                 t++
                 if (!isRunning()) {
                     com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog: core DOWN after ${t}s, tunFd=$tunFd, vpnIface=${currentVpnInterface != null}")
+                    // плитка и интерфейс должны знать, что впн погас, иначе покажут старое состояние
+                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_NOT_RUNNING, "")
                     break
                 }
                 if (t % 5 == 0) com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog: alive ${t}s")
@@ -184,7 +186,7 @@ object CoreServiceManager {
             com.v2ray.ang.eye.EyeCoreLog.add(-4, "startLoop returned, isRunning=false")
             error("Core failed to start")
         }
-        startWatchdog(tunFd)
+        startWatchdog(service, tunFd)
 
         if (browserDialer != null) {
             browserDialer!!.stop()
