@@ -37,6 +37,7 @@ object EyeGate {
             }
             ok
         } catch (e: Exception) {
+            EyeCoreLog.add(-7, "промокод: ответ не JSON, начало: " + text.take(120).replace("\n", " "))
             null
         }
     }
