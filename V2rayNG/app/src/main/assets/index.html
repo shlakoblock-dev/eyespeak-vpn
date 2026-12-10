@@ -75,12 +75,6 @@
     border: 1px solid #333; padding: 6px; margin: 8px 0;
   }
   #logOverlay .btns { display: flex; gap: 20px; color: #fff; font-size: 15px; }
-  #gateOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 64px 16px 24px; z-index: 40; }
-  #gateOverlay.active { display: block; }
-  #gateText { color: #fff; font-size: 15px; margin-bottom: 12px; }
-  #gateInput { width: 100%; box-sizing: border-box; background: #000; color: #fff; border: 1px solid #fff; font: 16px monospace; padding: 10px; }
-  #gateOk { display: inline-block; margin-top: 14px; border: 1px solid #fff; padding: 8px 10px; color: #fff; cursor: pointer; }
-  #gateTg { margin-top: 22px; color: #fff; text-decoration: underline; cursor: pointer; font-size: 15px; }
   #appsOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 20px 16px; z-index: 25; overflow-y: auto; }
   #appsOverlay.active { display: block; }
   #appsTitle { color: #fff; font-size: 15px; margin-bottom: 10px; }
@@ -141,13 +135,6 @@
 <div id="menu"></div>
 <div class="line"></div>
 <div class="rule"></div>
-<div id="gateOverlay">
-  <div id="gateText"></div>
-  <input id="gateInput" maxlength="40" autocomplete="off" autocapitalize="characters">
-  <div id="gateOk"></div>
-  <div id="gateTg"></div>
-  <div id="gateLog" style="margin-top:28px;color:#fff;cursor:pointer;"></div>
-</div>
 <div id="appsOverlay">
   <div id="appsTitle"></div>
   <div class="btns" id="appsModes"></div>
@@ -185,7 +172,7 @@ const I18N = {
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
     cmdRemove: "./удалить_нерабочие", cmdOpen: "./открыть_приложение",
-    cmdClear: "./очистить_лог", cmdLang: "./язык", cmdUpdApp: "./проверить_обновления",
+    cmdClear: "./очистить_лог", cmdLang: "./язык", cmdUpdApp: "./проверить_обновления", cmdImport: "./импорт_гиста_резерв",
     stopSearchConnect: "./остановить_поиск_и_подключить", continueSearch: "./продолжить_поиск", yes: "./да", no: "./нет", updNow: "./обновить", updLater: "./позже", exitQ: "выйти из eyespeak?", updAvail: "доступна новая версия", updCur: "у тебя", updUpToDate: "версия актуальна", updFail: "не удалось проверить обновления"
   },
   en: {
@@ -206,7 +193,7 @@ const I18N = {
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
     cmdRemove: "./remove_dead", cmdOpen: "./open_app",
-    cmdClear: "./clear_log", cmdLang: "./lang", cmdUpdApp: "./check_updates",
+    cmdClear: "./clear_log", cmdLang: "./lang", cmdUpdApp: "./check_updates", cmdImport: "./import_gist_backup",
     stopSearchConnect: "./stop_search_and_connect", continueSearch: "./continue_search", yes: "./yes", no: "./no", updNow: "./update", updLater: "./later", exitQ: "exit eyespeak?", updAvail: "new version available", updCur: "you have", updUpToDate: "up to date", updFail: "could not check for updates"
   }
 };
@@ -564,13 +551,25 @@ function goPage(p) {
 }
 
 function onRowTap(i) {
-  if (state !== "off") { log("[INFO] " + tr("notFirst")); return; }
+  const wasOn = state !== "off";
   selected = i;
   servers.forEach((s, k) => s.selected = k === i);
   if (window.Android) Android.select(servers[i].id);
   renderServers(); render();
   const el = [...$("servers").children].find(e => +e.dataset.idx === i);
   if (el) pick(el, i);
+  // впн уже включён: тихо переподключаемся на новую локацию, без записи в лог
+  if (wasOn) silentReconnect();
+}
+
+function silentReconnect() {
+  if (window.Android) { try { Android.disconnect(); Android.cancelDown(); } catch (e) { } }
+  state = "off"; ping = null; render();
+  setTimeout(() => {
+    state = "wait"; fails = 0; since = Date.now(); pings.length = 0;
+    if (window.Android) Android.connect();
+    render();
+  }, 2000);
 }
 
 const animated = new Set(); // серверы, которые уже «напечатались» и больше не анимируются заново
@@ -669,9 +668,6 @@ function copyLog() {
 }
 $("logCopy").onclick = copyLog;
 $("logClose").onclick = () => $("logOverlay").classList.remove("active");
-// кнопка лога на экране промокода: лог доступен, даже если меню закрыто оверлеем
-$("gateLog").textContent = cmd(tr("cmdLog"));
-$("gateLog").onclick = showLog;
 
 // остановить поиск (из меню); найденное остаётся в списке
 function stopSearch() {
@@ -861,6 +857,19 @@ function pingAll() {
   $("pingStop").onclick = () => press($("pingStop"), stopPing);
   if (window.Android) Android.pingAll();
 }
+// резерв: импорт всех серверов гиста без проверки, потом сам запускаем пинг
+function importGist() {
+  if (job) { log("[INFO] " + tr("busy") + job); return; }
+  log("[....] импорт гиста (резерв)");
+  if (window.Android) Android.importGist();
+}
+function onImportLog(s) { log(s); }
+function onImportDone(n) {
+  if (n < 0) { log("[FAIL] импорт не удался"); return; }
+  reloadServers();
+  pingAll();
+}
+
 function onTestProgress(left) { if (job === "ping") put($("foot"), "ping: " + left); }
 function stopPing() {
   if (window.Android) Android.stopPing();
@@ -905,6 +914,7 @@ function menuItems() {
     ["> ./приложения_впн", openApps],     // нативный поиск
     ["> " + tr("cmdPing"), pingAll],
     [tr("cmdLog"), showLog],  // лог
+    [tr("cmdImport"), importGist],
     [tr("cmdUpdApp"), checkUpdateNow]
   ];
   if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
@@ -969,7 +979,6 @@ function closeAsk() { $("askOverlay").classList.remove("active"); }
 
 // кнопка назад: сначала закрываем открытые оверлеи, на главном экране спрашиваем про выход
 function onBack() {
-  if ($("gateOverlay").classList.contains("active")) return;  // без промокода назад не выйти
   if ($("logOverlay").classList.contains("active")) { $("logOverlay").classList.remove("active"); return; }
   if ($("askOverlay").classList.contains("active")) { closeAsk(); return; }
   if ($("updOverlay").classList.contains("active")) { closeUpd(); return; }
@@ -983,25 +992,6 @@ function checkUpdateNow() {
   if (window.Android) Android.checkUpdate(true);
 }
 // коллбэк от Kotlin: latest = -1 если проверка не удалась
-// промокод: без него интерфейс закрыт, закрыть окно нельзя
-function showGate(msg) { $("gateText").textContent = msg; $("gateOverlay").classList.add("active"); $("gateInput").focus(); }
-function submitGate() {
-  const c = $("gateInput").value;
-  if (!c.trim()) return;
-  $("gateText").textContent = "проверяю...";
-  if (window.Android) Android.checkCode(c);
-}
-function onCodeResult(r) {
-  if (r === true) { $("gateOverlay").classList.remove("active"); log("[ OK ] доступ открыт"); return; }
-  if (r === false) { $("gateText").textContent = "такого промокода нет, попробуй ещё раз"; $("gateInput").value = ""; return; }
-  $("gateText").textContent = "нет связи с сервером, попробуй ещё раз";
-}
-$("gateOk").onclick = submitGate;
-$("gateInput").addEventListener("keydown", e => { if (e.key === "Enter") submitGate(); });
-$("gateOk").textContent = cmd("войти");
-$("gateTg").textContent = "нет кода? t.me/eyespeakvpn";
-$("gateTg").onclick = () => { if (window.Android) Android.openLink("https://t.me/eyespeakvpn"); };
-if (window.Android && !Android.isUnlocked()) showGate("введите промокод, чтобы открыть приложение");
 
 // выборочный впн: какие приложения идут через впн (изменения применяются при следующем подключении)
 let appsMode = "off", appsSel = new Set(), appsAll = [];

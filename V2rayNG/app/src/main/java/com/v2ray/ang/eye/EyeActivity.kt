@@ -10,6 +10,10 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.core.LauncherManager
@@ -313,25 +317,6 @@ class EyeActivity : ComponentActivity() {
             return arr.toString()
         }
 
-        /** Открыт ли доступ (промокод уже введён). */
-        @JavascriptInterface
-        fun isUnlocked(): Boolean = EyeGate.isUnlocked(this@EyeActivity)
-
-        /** Проверка промокода в фоне, результат уходит в onCodeResult(true/false/null). */
-        @JavascriptInterface
-        fun checkCode(code: String) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val r = EyeGate.check(this@EyeActivity, code)
-                js("onCodeResult(${if (r == null) "null" else r.toString()})")
-            }
-        }
-
-        /** Открыть ссылку (например, телеграм) во внешнем приложении. */
-        @JavascriptInterface
-        fun openLink(url: String) {
-            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) { }
-        }
-
         /** Установленные приложения для выборочного впн: [{pkg, name, sel}], без себя и без системных без иконки. */
         @JavascriptInterface
         fun getApps(): String = try {
@@ -416,15 +401,35 @@ class EyeActivity : ComponentActivity() {
                     val all = MmkvManager.decodeServerList(EyeSearch.SUB_ID)
                     all.forEach { guid -> MmkvManager.encodeServerTestDelayMillis(guid, 0L) }
                     js("reloadServers()")
-                    all.forEach { guid ->
-                        val ms = EyeSearch.measureSafe(this@EyeActivity, guid)
-                        MmkvManager.encodeServerTestDelayMillis(guid, ms)
-                        js("reloadServers()")
-                    }
+                    // несколько серверов сразу (раньше шли по одному и тянулись минутами)
+                    val sem = Semaphore(EyeSearch.PING_PARALLEL)
+                    all.map { guid ->
+                        async {
+                            sem.withPermit {
+                                val ms = EyeSearch.measureSafe(this@EyeActivity, guid)
+                                MmkvManager.encodeServerTestDelayMillis(guid, ms)
+                                js("reloadServers()")
+                            }
+                        }
+                    }.awaitAll()
                     js("onTestDone(true)")
                 } catch (e: Throwable) {
                     js("onTestDone(false)")
                 }
+            }
+        }
+
+        /** Резерв: импорт всех серверов гиста без проверки, дальше JS сам запускает пинг. */
+        @JavascriptInterface
+        fun importGist() {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val n = EyeSearch.importAll(this@EyeActivity, object : EyeSearch.Callback {
+                    override fun onLog(line: String) = js("onImportLog(${q(line)})")
+                    override fun onProgress(phase: String, found: Int, total: Int) {}
+                    override fun onFound(guid: String, name: String, pingMs: Long) {}
+                })
+                js("reloadServers()")
+                js("onImportDone($n)")
             }
         }
 

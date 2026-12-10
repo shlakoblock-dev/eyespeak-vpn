@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
 
 /**
  * Порт speed.py на Kotlin. Пишет серверы в подписку eyespeak (SUB_ID),
@@ -25,7 +26,19 @@ object EyeSearch {
 
     const val SUB_ID = "eyespeak"
     const val SUB_NAME = "eyespeak vpn"
-    // источники (гист и резервные ссылки) живут только на сервере, см. EyeGate.sources
+    // основной источник: список, который отдаёт speed.py; без кеша (случайный параметр)
+    private const val GIST_URL = "https://gist.githubusercontent.com/shlakoblock-dev/e16553d5c5c959f256cc9423d603e837/raw/sub.txt"
+
+    // резервные источники: только те, что дали живые серверы в анализе speed.py
+    private val SOURCES = listOf(
+        "https://raw.githubusercontent.com/PizdukMod/PizdukVPN/refs/heads/main/sub",
+        "https://raw.githubusercontent.com/s0ulcoil/HavenVPN/refs/heads/main/Haven",
+        "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/server.txt",
+        "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"
+    )
+
+    /** Сколько серверов пингуем одновременно (и в поиске, и в «пинг всех»). */
+    const val PING_PARALLEL = 8
     private const val TCP_TIMEOUT_MS = 2500
     private const val MEASURE_TIMEOUT_MS = 4000L   // один конфиг не держит поиск дольше
     private const val MAX_PING_MS = 2500L
@@ -57,14 +70,9 @@ object EyeSearch {
             return@withContext 0
         }
 
-        cb.onLog("[....] Запрашиваю список у сервера...")
+        cb.onLog("[....] Скачиваю список из гиста...")
         cb.onProgress("fetch", 0, 0)
-        val src = EyeGate.sources(context)
-        if (src == null) {
-            cb.onLog("[FAIL] Нет доступа к списку: введи промокод или проверь сеть")
-            return@withContext 0
-        }
-        val (gist, backups) = src
+        val gist = fetch(GIST_URL + "?r=" + System.currentTimeMillis())
 
         // старую выдачу поиска убираем, новый список пишем с нуля
         try {
@@ -130,11 +138,38 @@ object EyeSearch {
 
         if (found < NEED && System.currentTimeMillis() - start < TIME_LIMIT_MS) {
             cb.onLog("[WARN] В основном списке живых $found из $NEED, проверяю резервные ссылки")
-            pass(backups)
+            pass(SOURCES.map { url -> async { fetch(url) } }.awaitAll())
         }
 
         cb.onLog(if (found > 0) "[ OK ] Найдено: $found" else "[WARN] Живых не нашлось")
         found
+    }
+
+    private fun fetch(url: String): String = try {
+        URL(url).openConnection().apply { connectTimeout = 5000; readTimeout = 8000 }
+            .getInputStream().bufferedReader().use { it.readText() }
+    } catch (e: Exception) { "" }
+
+    /**
+     * Импорт гиста без проверки: все серверы кладём в подписку как есть, без замера.
+     * Возвращает число серверов в подписке после импорта, -1 если гист не скачался.
+     */
+    suspend fun importAll(context: Context, cb: Callback): Int = withContext(Dispatchers.IO) {
+        cb.onLog("[....] Импорт гиста (резерв, без проверки)...")
+        val text = fetch(GIST_URL + "?r=" + System.currentTimeMillis())
+        if (text.isBlank()) {
+            cb.onLog("[FAIL] Гист пуст или недоступен")
+            return@withContext -1
+        }
+        try {
+            AngConfigManager.importBatchConfig(text, SUB_ID, true)
+        } catch (e: Throwable) {
+            cb.onLog("[FAIL] импорт: ${e.message}")
+            return@withContext -1
+        }
+        val n = MmkvManager.decodeServerList(SUB_ID).size
+        cb.onLog("[ OK ] Импортировано в список: $n, пингую")
+        n
     }
 
     /** Пинг одного профиля с таймаутом: зависший конфиг не валит поиск. */
