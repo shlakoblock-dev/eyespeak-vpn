@@ -349,6 +349,24 @@ class EyeActivity : ComponentActivity() {
             MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY_SET, set)
         }
 
+        /** Живой пинг выбранного сервера: сохраняем, чтобы он остался в списке после перезапуска. */
+        @JavascriptInterface
+        fun setPing(guid: String, ms: Long) {
+            try { MmkvManager.encodeServerTestDelayMillis(guid, ms) } catch (_: Throwable) { }
+        }
+
+        /** Статистика сессий: JSON-массив, хранится в файле приложения (переживает перезапуск). */
+        @JavascriptInterface
+        fun loadStats(): String = try {
+            val f = java.io.File(filesDir, "eye_stats.json")
+            if (f.exists()) f.readText() else "[]"
+        } catch (e: Exception) { "[]" }
+
+        @JavascriptInterface
+        fun saveStats(json: String) {
+            try { java.io.File(filesDir, "eye_stats.json").writeText(json) } catch (_: Exception) { }
+        }
+
         @JavascriptInterface
         fun select(guid: String) {
             MmkvManager.setSelectServer(guid)

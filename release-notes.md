@@ -6,6 +6,9 @@
 - Пинг всех серверов идёт в несколько потоков, а не по одному
 - Кнопка «импорт гиста (резерв)»: сразу загружает все серверы и пингует их
 - Смена локации при включённом VPN: переподключается на новую без лишних сообщений
+- Статистика: сколько часов с VPN (сегодня, неделя, месяц, всё время), по каким странам и в какое время чаще
+- Кнопка «i» в углу: краткое описание каждой кнопки
+- Живой пинг обновляет строку выбранного сервера в списке, цвет полоски меняется вместе с ним
 - Фиксы подключения и кнопок
 
 ## EN
@@ -16,4 +19,7 @@
 - Ping all servers runs in parallel, not one by one
 - "Import gist (backup)" button: loads all servers at once and pings them
 - Switching location while connected reconnects to the new one silently
+- Statistics: hours with VPN (today, week, month, all time), by country and by time of day
+- "i" button in the corner: short description of every button
+- Live ping updates the selected server's row in the list, and the bar color follows it
 - Connection and button fixes

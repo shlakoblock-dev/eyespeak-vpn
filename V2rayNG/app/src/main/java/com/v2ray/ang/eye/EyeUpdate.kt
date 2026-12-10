@@ -15,7 +15,8 @@ object EyeUpdate {
 
     private const val API = "https://api.github.com/repos/shlakoblock-dev/eyespeak-vpn/releases/latest"
     private const val APK_NAME = "eyespeak-update.apk"
-    private val NUM = Regex("""1\.(\d+)(?:\.(\d+))?(?:\.(\d+))?""")
+    // A.B.C; старый тег 1.N даёт A=1, B=N, C=0 (как и задумано)
+    private val NUM = Regex("""(\d+)\.(\d+)(?:\.(\d+))?""")
 
     /** 1.A.B.C → число для сравнения; старые теги вида 1.N считаются как 1.N.0. */
     fun code(s: String?): Int? {

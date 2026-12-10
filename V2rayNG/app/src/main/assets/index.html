@@ -75,7 +75,9 @@
     border: 1px solid #333; padding: 6px; margin: 8px 0;
   }
   #logOverlay .btns { display: flex; gap: 20px; color: #fff; font-size: 15px; }
-  #appsOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 20px 16px; z-index: 25; overflow-y: auto; }
+  #appsOverlay { display: none; position: fixed; inset: 0; background: #000; padding: 64px 16px 110px; z-index: 25; overflow-y: auto; }
+  /* кнопки сохранить/выйти всегда видны над низом экрана, не прокручиваются вместе со списком */
+  #appsOverlay > .btns:last-child { position: fixed; left: 16px; right: 16px; bottom: 28px; background: #000; margin: 0; padding: 8px 0; z-index: 26; }
   #appsOverlay.active { display: block; }
   #appsTitle { color: #fff; font-size: 15px; margin-bottom: 10px; }
   #appsOverlay .btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
@@ -83,6 +85,18 @@
   #appsOverlay .btns span.on { background: #fff; color: #000; }
   #appsList .row { cursor: pointer; padding: 9px 0; font-size: 14px; color: #fff; white-space: pre-wrap; word-break: break-all; border-bottom: 1px solid #111; }
   #logOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; }
+  /* кнопка «i»: белый круг с чёрной буквой, в правом верхнем углу на уровне первой строки */
+  #infoBtn { position: fixed; top: 8px; right: 14px; width: 26px; height: 26px; border-radius: 50%;
+    background: #fff; color: #000; display: flex; align-items: center; justify-content: center;
+    font: bold 15px monospace; cursor: pointer; z-index: 30; user-select: none; }
+  #infoOverlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.96);
+    z-index: 101; padding: 56px 12px 110px; flex-direction: column; }
+  #infoOverlay.active { display: flex; }
+  #infoOverlay .btns { display: flex; flex-wrap: wrap; gap: 10px; color: #fff; font-size: 14px; margin: 8px 0; }
+  #infoOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; }
+  #infoOverlay .btns span.on { background: #fff; color: #000; }
+  #infoBody { flex: 1; overflow-y: auto; font-size: 13px; line-height: 1.5; color: #ddd;
+    white-space: pre-wrap; word-break: break-word; margin: 0; }
 </style>
 </head>
 <body>
@@ -118,6 +132,13 @@
   <div id="searchTitle">root@eyespeak:~# ./vpn_log</div>
   <pre id="logText"></pre>
   <div class="btns"><span id="logCopy">copy</span><span id="logClose">close</span></div>
+</div>
+
+<div id="infoBtn">i</div>
+<div id="infoOverlay">
+  <div class="btns"><span id="infoTabInfo"></span><span id="infoTabStats"></span><span id="infoClose"></span></div>
+  <div class="btns" id="infoPeriods"><span id="per_day"></span><span id="per_week"></span><span id="per_month"></span><span id="per_all"></span></div>
+  <pre id="infoBody"></pre>
 </div>
 
 <div id="boot"></div>
@@ -563,10 +584,12 @@ function onRowTap(i) {
 }
 
 function silentReconnect() {
+  sessionEnd();
   if (window.Android) { try { Android.disconnect(); Android.cancelDown(); } catch (e) { } }
   state = "off"; ping = null; render();
   setTimeout(() => {
     state = "wait"; fails = 0; since = Date.now(); pings.length = 0;
+    sessionStart();
     if (window.Android) Android.connect();
     render();
   }, 2000);
@@ -653,6 +676,124 @@ function backgroundSearch() {
   log("[INFO] " + tr("bgStarted"));
   if (menuOpen) buildMenu();
 }
+
+// ───────── статистика подключений ────────────────────────────────────────
+let stats = [];          // завершённые сессии: {s: начало мс, e: конец мс, c: код страны}
+let sessOpen = null;     // текущая сессия, пока туннель поднят
+let infoTab = "info";    // info | stats
+let statPeriod = "day";  // day | week | month | all
+const PERIOD_NAMES = { day: "сегодня", week: "неделя", month: "месяц", all: "всё время" };
+
+function loadStats() {
+  try { stats = window.Android ? JSON.parse(Android.loadStats() || "[]") : []; } catch (e) { stats = []; }
+}
+function saveStats() { try { if (window.Android) Android.saveStats(JSON.stringify(stats)); } catch (e) { } }
+// «🇩🇪 DE • eyespeak vpn» → «DE»
+function countryOf(name) {
+  const m = /[A-Z]{2}/.exec(String(name || "").split(" • ")[0]);
+  return m ? m[0] : "??";
+}
+function sessionStart() {
+  if (sessOpen) return;
+  const sel = servers[selected];
+  sessOpen = { s: Date.now(), c: countryOf(sel && sel.name) };
+}
+function sessionEnd() {
+  if (!sessOpen) return;
+  const e = Date.now();
+  if (e - sessOpen.s > 2000) { stats.push({ s: sessOpen.s, e: e, c: sessOpen.c }); saveStats(); }
+  sessOpen = null;
+}
+// начало периода: сегодня 00:00, понедельник этой недели, 1 число месяца, либо 0 для «всё время»
+function periodFrom(p) {
+  const n = new Date();
+  const day = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  if (p === "day") return day.getTime();
+  if (p === "week") return day.getTime() - ((day.getDay() + 6) % 7) * 864e5;
+  if (p === "month") return new Date(n.getFullYear(), n.getMonth(), 1).getTime();
+  return 0;
+}
+function statsFor(p) {
+  const from = periodFrom(p), now = Date.now();
+  const all = sessOpen ? stats.concat([{ s: sessOpen.s, e: now, c: sessOpen.c }]) : stats;
+  const byCountry = {}, byHour = new Array(24).fill(0);
+  let total = 0;
+  for (const x of all) {
+    const a = Math.max(x.s, from), b = Math.min(x.e, now);
+    if (b <= a) continue;
+    total += b - a;
+    byCountry[x.c] = (byCountry[x.c] || 0) + (b - a);
+    // раскладываем время по часам суток, в которые шёл туннель
+    let t = a;
+    while (t < b) {
+      const d = new Date(t);
+      const hourEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
+      const next = Math.min(b, hourEnd);
+      byHour[d.getHours()] += next - t;
+      t = next;
+    }
+  }
+  return { total, byCountry, byHour };
+}
+function fmtDur(ms) {
+  if (ms < 60000) return "меньше минуты";
+  if (ms < 3600000) return Math.round(ms / 60000) + " мин";
+  return (ms / 3600000).toFixed(1) + " ч";
+}
+function renderStats() {
+  const st = statsFor(statPeriod);
+  const lines = ["статистика: " + PERIOD_NAMES[statPeriod], ""];
+  if (st.total === 0) { lines.push("пока пусто, подключись к VPN"); return lines.join("\n"); }
+  lines.push("всего с VPN: " + fmtDur(st.total), "", "страны:");
+  Object.entries(st.byCountry).sort((a, b) => b[1] - a[1]).slice(0, 5)
+    .forEach(([c, ms]) => lines.push("  " + c + "  " + fmtDur(ms)));
+  lines.push("", "когда чаще сидишь с VPN:");
+  st.byHour.map((ms, h) => [h, ms]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .forEach(([h, ms]) => {
+      const from = String(h).padStart(2, "0") + ":00", to = String((h + 1) % 24).padStart(2, "0") + ":00";
+      lines.push("  " + from + "–" + to + "  " + fmtDur(ms));
+    });
+  return lines.join("\n");
+}
+
+// ───────── инфо: что делает каждая кнопка (по две строки) ─────────────────
+const INFO = [
+  ["кнопка подключения", "включает VPN на выбранном сервере.", "если VPN уже включён, смена локации переподключит его тихо."],
+  ["./обновить_подписку", "ищет новые серверы из источников и сразу", "проверяет их пинг. можно продолжить в фоне."],
+  ["./пинг_всех", "проверяет пинг всех серверов списка", "несколько сразу, результаты появляются по мере ответов."],
+  ["./импорт_гиста_резерв", "загружает все серверы гиста без проверки", "и сразу пингует их. нужно, если поиск ничего не нашёл."],
+  ["./приложения_впн", "выбирает, какие приложения идут через VPN,", "или наоборот, кроме выбранных. применится при следующем подключении."],
+  ["./лог_впн", "показывает последние строки лога подключения.", "текст можно скопировать и прислать разработчику."],
+  ["./проверить_обновления", "сверяет твою версию с последним релизом.", "если есть новая, предложит скачать и установить."],
+  ["./очистить_лог", "стирает строки лога на экране.", "сам лог системы при этом не трогает."],
+  ["./язык", "переключает язык интерфейса RU / EN.", "меняет только надписи, сам VPN не затрагивает."],
+  ["кнопка «i»", "открывает этот экран.", "инфо про кнопки и статистика подключений."]
+];
+function infoText() {
+  return INFO.map(([name, a, b]) => name + "\n  " + a + "\n  " + b).join("\n\n");
+}
+
+function renderInfo() {
+  $("infoTabInfo").classList.toggle("on", infoTab === "info");
+  $("infoTabStats").classList.toggle("on", infoTab === "stats");
+  $("infoPeriods").style.display = infoTab === "stats" ? "flex" : "none";
+  Object.keys(PERIOD_NAMES).forEach(p => $("per_" + p).classList.toggle("on", statPeriod === p));
+  $("infoBody").textContent = infoTab === "info" ? infoText() : renderStats();
+}
+function showInfo() { infoTab = "info"; renderInfo(); $("infoOverlay").classList.add("active"); }
+function closeInfo() { $("infoOverlay").classList.remove("active"); }
+
+$("infoBtn").onclick = showInfo;
+$("infoTabInfo").textContent = "./инфо";
+$("infoTabStats").textContent = "./статистика";
+$("infoClose").textContent = "./закрыть";
+$("infoTabInfo").onclick = () => { infoTab = "info"; renderInfo(); };
+$("infoTabStats").onclick = () => { infoTab = "stats"; renderInfo(); };
+$("infoClose").onclick = closeInfo;
+Object.keys(PERIOD_NAMES).forEach(p => {
+  $("per_" + p).textContent = PERIOD_NAMES[p];
+  $("per_" + p).onclick = () => { statPeriod = p; renderInfo(); };
+});
 
 // лог v2rayNG: последние 100 строк, выделяемый текст, кнопка копирования
 function showLog() {
@@ -766,9 +907,11 @@ function toggleConnect() {
 function doToggleConnect() {
   if (state === "off") {
     state = "wait"; fails = 0; since = Date.now(); pings.length = 0;
+    sessionStart();
     log("[....] " + tr("tunnelStart"));
     if (window.Android) Android.connect();
   } else {
+    sessionEnd();
     state = "off"; ping = null;
     log("[ OK ] " + tr("disconnecting"));
     if (window.Android) { Android.trace("JS toggleConnect off: " + String(new Error().stack).split("\n").slice(1, 4).join(" | ")); Android.disconnect(); try { Android.cancelDown(); } catch (e) { } }
@@ -788,6 +931,7 @@ function onVpnState(running) {
 // тап по уведомлению: Kotlin уже погасил службу, здесь только сбрасываем интерфейс
 function onDownAccepted() {
   if (state === "off") return;
+  sessionEnd();
   state = "off"; ping = null; log("[ OK ] " + tr("disconnecting")); render();
 }
 
@@ -801,6 +945,12 @@ function onPing(ms) {
     ping = ms; fails = 0; state = "on";
     if (window.Android) { try { Android.cancelDown(); } catch (e) { } }
     pings.push(ms); if (pings.length > 24) pings.shift();
+    // живой пинг пишем в строку выбранного сервера: цифра и цвет полоски в списке обновляются сами
+    if (servers[selected] && servers[selected].id) {
+      servers[selected].ping = ms;
+      renderServers();
+      if (window.Android) { try { Android.setPing(servers[selected].id, ms); } catch (e) { } }
+    }
     if (first) { log("[ OK ] " + tr("tunnelOk")); render(); } else renderPing();
   } else if (state === "on") {
     ping = null;
@@ -979,6 +1129,7 @@ function closeAsk() { $("askOverlay").classList.remove("active"); }
 
 // кнопка назад: сначала закрываем открытые оверлеи, на главном экране спрашиваем про выход
 function onBack() {
+  if ($("infoOverlay").classList.contains("active")) { closeInfo(); return; }
   if ($("logOverlay").classList.contains("active")) { $("logOverlay").classList.remove("active"); return; }
   if ($("askOverlay").classList.contains("active")) { closeAsk(); return; }
   if ($("updOverlay").classList.contains("active")) { closeUpd(); return; }
@@ -1062,6 +1213,7 @@ $("art").onclick = () => {
 $("connect").onclick = () => press($("connect"), () => { since = Date.now(); toggleConnect(); });
 $("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
 [tr("boot").replace("1.0.0", appVersion()), PROMPT + "./init"].forEach(t => line($("boot"), t));
+loadStats();
 try { if (window.Android) Android.checkUpdate(false); } catch (e) { }
 anim($("menuBtn"), PROMPT + tr("cmdMenu"));
 reloadServers();
