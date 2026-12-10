@@ -9,6 +9,7 @@
 - Статистика: сколько часов с VPN (сегодня, неделя, месяц, всё время), по каким странам и в какое время чаще
 - Кнопка «i» в углу: краткое описание каждой кнопки
 - Живой пинг обновляет строку выбранного сервера в списке, цвет полоски меняется вместе с ним
+- Главное меню стало короче. Редкие функции (лог, приложения, проверка обновлений, очистка, язык) переехали во второе меню «≡» в шапке
 - Фиксы подключения и кнопок
 
 ## EN
@@ -22,4 +23,5 @@
 - Statistics: hours with VPN (today, week, month, all time), by country and by time of day
 - "i" button in the corner: short description of every button
 - Live ping updates the selected server's row in the list, and the bar color follows it
+- The main menu is shorter. Rarely used actions (log, apps, update check, clear, language) moved to a second "≡" menu in the header
 - Connection and button fixes

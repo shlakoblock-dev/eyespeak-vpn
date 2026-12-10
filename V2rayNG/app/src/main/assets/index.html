@@ -85,10 +85,15 @@
   #appsOverlay .btns span.on { background: #fff; color: #000; }
   #appsList .row { cursor: pointer; padding: 9px 0; font-size: 14px; color: #fff; white-space: pre-wrap; word-break: break-all; border-bottom: 1px solid #111; }
   #logOverlay .btns span { cursor: pointer; border: 1px solid #fff; padding: 6px 10px; }
-  /* кнопка «i»: белый круг с чёрной буквой, в правом верхнем углу на уровне первой строки */
-  #infoBtn { position: fixed; top: 8px; right: 14px; width: 26px; height: 26px; border-radius: 50%;
-    background: #fff; color: #000; display: flex; align-items: center; justify-content: center;
-    font: bold 15px monospace; cursor: pointer; z-index: 30; user-select: none; }
+  /* шапка: кнопки «i» и «≡» из квадрата 2×2 символов, стоят слева от текста */
+  #headRow { display: flex; align-items: flex-start; gap: 12px; }
+  #hbtns { display: flex; gap: 8px; flex: none; margin-top: 2px; }
+  #boot { flex: 1; min-width: 0; }
+  .sq { position: relative; font: 15px/1 monospace; white-space: pre; color: #fff; cursor: pointer;
+    user-select: none; text-align: center; padding: 2px 3px; }
+  .sq::after { content: attr(data-g); position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center; font-weight: bold; pointer-events: none; }
+  #menu2 { padding: 4px 0 0; }
   #infoOverlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.96);
     z-index: 101; padding: 56px 12px 110px; flex-direction: column; }
   #infoOverlay.active { display: flex; }
@@ -134,14 +139,22 @@
   <div class="btns"><span id="logCopy">copy</span><span id="logClose">close</span></div>
 </div>
 
-<div id="infoBtn">i</div>
 <div id="infoOverlay">
   <div class="btns"><span id="infoTabInfo"></span><span id="infoTabStats"></span><span id="infoClose"></span></div>
   <div class="btns" id="infoPeriods"><span id="per_day"></span><span id="per_week"></span><span id="per_month"></span><span id="per_all"></span></div>
   <pre id="infoBody"></pre>
 </div>
 
-<div id="boot"></div>
+<div id="headRow">
+  <div id="boot"></div>
+  <div id="hbtns">
+    <div class="sq" id="infoBtn" data-g="i">┌┐
+└┘</div>
+    <div class="sq" id="secMenuBtn" data-g="≡">┌┐
+└┘</div>
+  </div>
+</div>
+<div id="menu2"></div>
 <div class="rule"></div>
 <pre id="art"></pre>
 <div class="rule"></div>
@@ -191,9 +204,9 @@ const I18N = {
     back: "< назад", next: "дальше >", bgBtn: "> продолжить в фоне", bgStarted: "поиск продолжается в фоне", stopPing: "./остановить_пинг", stopSearch: "./остановить_поиск", cmdLog: "./лог_впн", logCopy: "./копировать", logClose: "./закрыть", logCopied: "лог скопирован в буфер", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Язык: русский", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
-    cmdClose: "./меню --закрыть", cmdUpdate: "./обновить_подписку", cmdPing: "./пинг_всех",
+    cmdClose: "./меню --закрыть", cmdUpdate: "./(резерв)_проверить_сторонние_конфиги", cmdPing: "./пинг_всех",
     cmdRemove: "./удалить_нерабочие", cmdOpen: "./открыть_приложение",
-    cmdClear: "./очистить_лог", cmdLang: "./язык", cmdUpdApp: "./проверить_обновления", cmdImport: "./импорт_гиста_резерв",
+    cmdClear: "./очистить_лог", cmdLang: "./язык", cmdUpdApp: "./проверить_обновления", cmdImport: "./загрузить_подписку",
     stopSearchConnect: "./остановить_поиск_и_подключить", continueSearch: "./продолжить_поиск", yes: "./да", no: "./нет", updNow: "./обновить", updLater: "./позже", exitQ: "выйти из eyespeak?", updAvail: "доступна новая версия", updCur: "у тебя", updUpToDate: "версия актуальна", updFail: "не удалось проверить обновления"
   },
   en: {
@@ -212,9 +225,9 @@ const I18N = {
     back: "< back", next: "next >", bgBtn: "> continue in background", bgStarted: "search continues in background", stopPing: "./stop_ping", stopSearch: "./stop_search", cmdLog: "./vpn_log", logCopy: "./copy", logClose: "./close", logCopied: "log copied to clipboard", boot: "eyespeak os v1.0.0 (tty1)",
     langSwitched: "Language: English", dead: "dead", secure: "secure", idle: "idle",
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
-    cmdClose: "./menu --close", cmdUpdate: "./update_sub", cmdPing: "./ping_all",
+    cmdClose: "./menu --close", cmdUpdate: "./(backup)_check_3rd_party_configs", cmdPing: "./ping_all",
     cmdRemove: "./remove_dead", cmdOpen: "./open_app",
-    cmdClear: "./clear_log", cmdLang: "./lang", cmdUpdApp: "./check_updates", cmdImport: "./import_gist_backup",
+    cmdClear: "./clear_log", cmdLang: "./lang", cmdUpdApp: "./check_updates", cmdImport: "./load_subscription",
     stopSearchConnect: "./stop_search_and_connect", continueSearch: "./continue_search", yes: "./yes", no: "./no", updNow: "./update", updLater: "./later", exitQ: "exit eyespeak?", updAvail: "new version available", updCur: "you have", updUpToDate: "up to date", updFail: "could not check for updates"
   }
 };
@@ -759,9 +772,9 @@ function renderStats() {
 // ───────── инфо: что делает каждая кнопка (по две строки) ─────────────────
 const INFO = [
   ["кнопка подключения", "включает VPN на выбранном сервере.", "если VPN уже включён, смена локации переподключит его тихо."],
-  ["./обновить_подписку", "ищет новые серверы из источников и сразу", "проверяет их пинг. можно продолжить в фоне."],
+  ["(резерв) проверить сторонние конфиги", "ищет новые серверы из чужих источников и сразу", "проверяет их пинг. можно продолжить в фоне."],
   ["./пинг_всех", "проверяет пинг всех серверов списка", "несколько сразу, результаты появляются по мере ответов."],
-  ["./импорт_гиста_резерв", "загружает все серверы гиста без проверки", "и сразу пингует их. нужно, если поиск ничего не нашёл."],
+  ["./загрузить_подписку", "загружает все серверы гиста без проверки", "и сразу пингует их. быстрый способ, если сервер и гист живые."],
   ["./приложения_впн", "выбирает, какие приложения идут через VPN,", "или наоборот, кроме выбранных. применится при следующем подключении."],
   ["./лог_впн", "показывает последние строки лога подключения.", "текст можно скопировать и прислать разработчику."],
   ["./проверить_обновления", "сверяет твою версию с последним релизом.", "если есть новая, предложит скачать и установить."],
@@ -1059,21 +1072,40 @@ function cmd(s) { return "./" + String(s).replace(/^(>\s*|\.\/)+/, ""); }
 function appVersion() { try { return Android.version(); } catch (e) { return "1.0"; } }
 
 function menuItems() {
+  // главное меню: только то, что нужно часто; редкое — во втором меню «≡»
   const items = [
     ["> " + tr("cmdUpdate"), searchServers],
-    ["> ./приложения_впн", openApps],     // нативный поиск
-    ["> " + tr("cmdPing"), pingAll],
-    [tr("cmdLog"), showLog],  // лог
-    [tr("cmdImport"), importGist],
-    [tr("cmdUpdApp"), checkUpdateNow]
+    ["> " + tr("cmdImport"), importGist],
+    ["> " + tr("cmdPing"), pingAll]
   ];
   if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);
-  items.push(
-    ["> " + tr("cmdClear"),  () => { $("log").textContent = ""; }],
-    ["> " + tr("cmdLang") + " [" + lang.toUpperCase() + "]", toggleLang]
-  );
   return items;
+}
+
+// второе меню «≡» в шапке: редкие функции (лог, приложения, обновления, очистка, язык)
+let menu2Open = false;
+function secMenuItems() {
+  return [
+    [tr("cmdLog"), showLog],
+    ["> ./приложения_впн", openApps],
+    [tr("cmdUpdApp"), checkUpdateNow],
+    ["> " + tr("cmdClear"), () => { $("log").textContent = ""; }],
+    ["> " + tr("cmdLang") + " [" + lang.toUpperCase() + "]", toggleLang]
+  ];
+}
+function buildSecMenu() {
+  const box = $("menu2");
+  box.textContent = "";
+  secMenuItems().forEach(([raw, action], i) => setTimeout(() => {
+    if (!menu2Open) return;
+    line(box, cmd(raw), action);
+  }, i * 120));
+}
+function toggleSecMenu() {
+  menu2Open = !menu2Open;
+  if (menu2Open) buildSecMenu();
+  else $("menu2").textContent = "";
 }
 
 function buildMenu() {
@@ -1096,6 +1128,7 @@ function toggleLang() {
   log("[ OK ] " + tr("langSwitched"));
   anim($("menuBtn"), PROMPT + (menuOpen ? tr("cmdClose") : tr("cmdMenu")));
   if (menuOpen) buildMenu();
+  if (menu2Open) buildSecMenu();
   renderServers();
   render();
 }
@@ -1212,6 +1245,7 @@ $("art").onclick = () => {
 };
 $("connect").onclick = () => press($("connect"), () => { since = Date.now(); toggleConnect(); });
 $("menuBtn").onclick = () => press($("menuBtn"), toggleMenu);
+$("secMenuBtn").onclick = () => press($("secMenuBtn"), toggleSecMenu);
 [tr("boot").replace("1.0.0", appVersion()), PROMPT + "./init"].forEach(t => line($("boot"), t));
 loadStats();
 try { if (window.Android) Android.checkUpdate(false); } catch (e) { }
