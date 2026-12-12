@@ -358,8 +358,7 @@ class EyeActivity : ComponentActivity() {
         /** Статистика сессий: JSON-массив, хранится в файле приложения (переживает перезапуск). */
         @JavascriptInterface
         fun loadStats(): String = try {
-            val f = java.io.File(filesDir, "eye_stats.json")
-            if (f.exists()) f.readText() else "[]"
+            EyeStats.read(filesDir)
         } catch (e: Exception) { "[]" }
 
         @JavascriptInterface
@@ -476,10 +475,19 @@ class EyeActivity : ComponentActivity() {
             startActivity(Intent(this@EyeActivity,
                 com.v2ray.ang.ui.mobile.main.MainActivity::class.java))
         }
+
+        /** Поддержка автора: открывает только зашитую ссылку на бота, произвольный URL из JS не принимаем. */
+        @JavascriptInterface
+        fun openSupport() {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(SUPPORT_URL)))
+            } catch (_: Exception) { }
+        }
     }
 
     companion object {
         private const val TEST = "https://www.gstatic.com/generate_204"
         private const val CRASH_FILE = "eye_crash.txt"
+        private const val SUPPORT_URL = "https://t.me/eyespeak_payment_bot?start=donate"
     }
 }

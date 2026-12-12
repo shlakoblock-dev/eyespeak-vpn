@@ -139,6 +139,7 @@ object CoreServiceManager {
                 if (!isRunning()) {
                     com.v2ray.ang.eye.EyeCoreLog.add(-3, "watchdog: core DOWN after ${t}s, tunFd=$tunFd, vpnIface=${currentVpnInterface != null}")
                     // плитка и интерфейс должны знать, что впн погас, иначе покажут старое состояние
+                    com.v2ray.ang.eye.EyeStats.end(service.filesDir)
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_NOT_RUNNING, "")
                     break
                 }
@@ -187,6 +188,7 @@ object CoreServiceManager {
             error("Core failed to start")
         }
         startWatchdog(service, tunFd)
+        if (!isReload) com.v2ray.ang.eye.EyeStats.start(service.filesDir, config.remarks)
 
         if (browserDialer != null) {
             browserDialer!!.stop()
@@ -223,6 +225,7 @@ object CoreServiceManager {
         watchdogJob?.cancel()
         watchdogJob = null
         connectionTestScope.coroutineContext.cancelChildren()
+        getService()?.let { com.v2ray.ang.eye.EyeStats.end(it.filesDir) }
         val service = getService() ?: return false
 
         networkMonitor?.unregister()

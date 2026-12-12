@@ -8,14 +8,17 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import kotlin.coroutines.coroutineContext
 
 /**
  * Порт speed.py на Kotlin. Пишет серверы в подписку eyespeak (SUB_ID),
@@ -39,6 +42,9 @@ object EyeSearch {
 
     /** Сколько серверов пингуем одновременно (и в поиске, и в «пинг всех»). */
     const val PING_PARALLEL = 8
+
+    /** Сколько раз пробуем пинг сервера, прежде чем признать его мёртвым. */
+    const val PING_ATTEMPTS = 2
     private const val TCP_TIMEOUT_MS = 2500
     private const val MEASURE_TIMEOUT_MS = 4000L   // один конфиг не держит поиск дольше
     private const val MAX_PING_MS = 2500L
@@ -98,7 +104,8 @@ object EyeSearch {
             cb.onLog("[....] Новых конфигов: ${uniq.size}")
 
             cb.onProgress("tcp", 0, uniq.size)
-            val alive = uniq.values.chunked(100).flatMap { chunk ->
+            val alive = uniq.values.chunked(20).flatMap { chunk ->
+                ensureActive() // отмена между пачками: остановка занимает максимум одну пачку
                 chunk.map { c -> async { if (portOpen(c)) c else null } }.awaitAll().filterNotNull()
             }
             cb.onLog("[....] Порт открыт: ${alive.size}/${uniq.size}")
@@ -145,10 +152,28 @@ object EyeSearch {
         found
     }
 
-    private fun fetch(url: String): String = try {
-        URL(url).openConnection().apply { connectTimeout = 5000; readTimeout = 8000 }
-            .getInputStream().bufferedReader().use { it.readText() }
-    } catch (e: Exception) { "" }
+    private val BUST_CHARS = ('0'..'9') + ('a'..'z') + ('A'..'Z')
+
+    /** Случайный суффикс из 8 символов (цифры и латиница разного регистра), чтобы обойти кэш GitHub. */
+    private fun bust(url: String): String {
+        val rnd = (1..8).map { BUST_CHARS.random() }.joinToString("")
+        return url + (if (url.contains("?")) "&" else "?") + "_=" + rnd
+    }
+
+    /** Загрузка, которую можно прервать: при отмене рвём соединение, а не ждём таймаут. */
+    private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
+        val conn = URL(bust(url)).openConnection() as HttpURLConnection
+        conn.connectTimeout = 5000
+        conn.readTimeout = 8000
+        val handle = coroutineContext[Job]?.invokeOnCompletion { conn.disconnect() }
+        try {
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            ""
+        } finally {
+            handle?.dispose()
+        }
+    }
 
     /**
      * Импорт гиста без проверки: все серверы кладём в подписку как есть, без замера.
@@ -173,10 +198,22 @@ object EyeSearch {
     }
 
     /** Пинг одного профиля с таймаутом: зависший конфиг не валит поиск. */
-    suspend fun measureSafe(context: Context, guid: String): Long =
-        withTimeoutOrNull(MEASURE_TIMEOUT_MS) {
-            withContext(Dispatchers.IO) { measure(context, guid) }
-        } ?: -1L
+    /**
+     * PING_ATTEMPTS замеров подряд. Сервер должен ответить на каждый:
+     * если хоть один замер сорвался, сервер сразу мёртвый (-1), дальше не пингуем.
+     * Итог — средний пинг по всем замерам.
+     */
+    suspend fun measureSafe(context: Context, guid: String): Long {
+        var sum = 0L
+        repeat(PING_ATTEMPTS) {
+            val ms = withTimeoutOrNull(MEASURE_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) { measure(context, guid) }
+            } ?: -1L
+            if (ms <= 0) return -1L
+            sum += ms
+        }
+        return sum / PING_ATTEMPTS
+    }
 
     fun measure(context: Context, guid: String): Long = try {
         // сначала бинарник xray, как в sub.py; если его нет в сборке — старый замер через ядро

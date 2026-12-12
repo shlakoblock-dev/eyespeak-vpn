@@ -88,7 +88,7 @@
   /* шапка: кнопки «i» и «≡» из квадрата 2×2 символов, стоят слева от текста */
   #headRow { display: flex; align-items: flex-start; gap: 12px; }
   #hbtns { display: flex; gap: 8px; flex: none; margin-top: 2px; }
-  #boot { flex: 1; min-width: 0; }
+  #boot { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sq { position: relative; font: 15px/1 monospace; white-space: pre; color: #fff; cursor: pointer;
     user-select: none; text-align: center; padding: 2px 3px; }
   .sq::after { content: attr(data-g); position: absolute; inset: 0; display: flex;
@@ -206,6 +206,7 @@ const I18N = {
     cmdConnect: "./подключить", cmdDisconnect: "./отключить", cmdMenu: "./меню",
     cmdClose: "./меню --закрыть", cmdUpdate: "./(резерв)_проверить_сторонние_конфиги", cmdPing: "./пинг_всех",
     cmdRemove: "./удалить_нерабочие", cmdOpen: "./открыть_приложение",
+    cmdSupport: "./поддержать_автора",
     cmdClear: "./очистить_лог", cmdLang: "./язык", cmdUpdApp: "./проверить_обновления", cmdImport: "./загрузить_подписку",
     stopSearchConnect: "./остановить_поиск_и_подключить", continueSearch: "./продолжить_поиск", yes: "./да", no: "./нет", updNow: "./обновить", updLater: "./позже", exitQ: "выйти из eyespeak?", updAvail: "доступна новая версия", updCur: "у тебя", updUpToDate: "версия актуальна", updFail: "не удалось проверить обновления"
   },
@@ -227,6 +228,7 @@ const I18N = {
     cmdConnect: "./connect", cmdDisconnect: "./disconnect", cmdMenu: "./menu",
     cmdClose: "./menu --close", cmdUpdate: "./(backup)_check_3rd_party_configs", cmdPing: "./ping_all",
     cmdRemove: "./remove_dead", cmdOpen: "./open_app",
+    cmdSupport: "./support_author",
     cmdClear: "./clear_log", cmdLang: "./lang", cmdUpdApp: "./check_updates", cmdImport: "./load_subscription",
     stopSearchConnect: "./stop_search_and_connect", continueSearch: "./continue_search", yes: "./yes", no: "./no", updNow: "./update", updLater: "./later", exitQ: "exit eyespeak?", updAvail: "new version available", updCur: "you have", updUpToDate: "up to date", updFail: "could not check for updates"
   }
@@ -267,6 +269,8 @@ function anim(el, text, frames = 14) {
 }
 
 function press(el, action) {
+  // кнопки шапки (2x2) без текстовой анимации: иначе в них лезет служебный текст
+  if (el.classList.contains("sq")) { action(); return; }
   // замок с отметкой времени: если он залип, через 1.5с кнопка снова живая
   if (el.dataset.lock && Date.now() - +el.dataset.lock < 1500) return;
   el.dataset.lock = String(Date.now());
@@ -292,7 +296,7 @@ function press(el, action) {
       clearInterval(id); delete el.dataset.lock; busy.delete(el);
       el.textContent = text;
       action();
-      if (el.isConnected && !busy.has(el)) { const t = el.dataset.text; el.dataset.text = ""; anim(el, t); }
+      if (el.isConnected && !busy.has(el) && el.dataset.text) { const t = el.dataset.text; el.dataset.text = ""; anim(el, t); }
     }
   }, 12);
   jobs.set(el, id);
@@ -706,17 +710,9 @@ function countryOf(name) {
   const m = /[A-Z]{2}/.exec(String(name || "").split(" • ")[0]);
   return m ? m[0] : "??";
 }
-function sessionStart() {
-  if (sessOpen) return;
-  const sel = servers[selected];
-  sessOpen = { s: Date.now(), c: countryOf(sel && sel.name) };
-}
-function sessionEnd() {
-  if (!sessOpen) return;
-  const e = Date.now();
-  if (e - sessOpen.s > 2000) { stats.push({ s: sessOpen.s, e: e, c: sessOpen.c }); saveStats(); }
-  sessOpen = null;
-}
+// учёт сессий теперь ведёт Kotlin (EyeStats) при запуске и остановке ядра, JS только читает
+function sessionStart() {}
+function sessionEnd() {}
 // начало периода: сегодня 00:00, понедельник этой недели, 1 число месяца, либо 0 для «всё время»
 function periodFrom(p) {
   const n = new Date();
@@ -728,7 +724,7 @@ function periodFrom(p) {
 }
 function statsFor(p) {
   const from = periodFrom(p), now = Date.now();
-  const all = sessOpen ? stats.concat([{ s: sessOpen.s, e: now, c: sessOpen.c }]) : stats;
+  const all = stats; // текущая сессия уже приходит из Kotlin с концом «сейчас»
   const byCountry = {}, byHour = new Array(24).fill(0);
   let total = 0;
   for (const x of all) {
@@ -754,6 +750,7 @@ function fmtDur(ms) {
   return (ms / 3600000).toFixed(1) + " ч";
 }
 function renderStats() {
+  loadStats(); // свежие данные из Kotlin, включая идущий сейчас туннель
   const st = statsFor(statPeriod);
   const lines = ["статистика: " + PERIOD_NAMES[statPeriod], ""];
   if (st.total === 0) { lines.push("пока пусто, подключись к VPN"); return lines.join("\n"); }
@@ -1076,7 +1073,8 @@ function menuItems() {
   const items = [
     ["> " + tr("cmdUpdate"), searchServers],
     ["> " + tr("cmdImport"), importGist],
-    ["> " + tr("cmdPing"), pingAll]
+    ["> " + tr("cmdPing"), pingAll],
+    ["> " + tr("cmdSupport"), () => { if (window.Android) { try { Android.openSupport(); } catch (e) { } } }]
   ];
   if (searchRunning) items.unshift([tr("stopSearch"), stopSearch]); // пока идёт поиск — кнопка остановки
   if (tested) items.push(["> " + tr("cmdRemove"), removeDead]);

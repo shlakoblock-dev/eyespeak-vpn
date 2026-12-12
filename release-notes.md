@@ -11,6 +11,7 @@
 - Живой пинг обновляет строку выбранного сервера в списке, цвет полоски меняется вместе с ним
 - Главное меню стало короче. Редкие функции (лог, приложения, проверка обновлений, очистка, язык) переехали во второе меню «≡» в шапке
 - Фиксы подключения и кнопок
+- Пункт «поддержать автора» в главном меню: открывает бота с донатом
 
 ## EN
 - In-app updates (menu and on launch)
@@ -25,3 +26,4 @@
 - Live ping updates the selected server's row in the list, and the bar color follows it
 - The main menu is shorter. Rarely used actions (log, apps, update check, clear, language) moved to a second "≡" menu in the header
 - Connection and button fixes
+- "Support the author" item in the main menu: opens the donation bot
